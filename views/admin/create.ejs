@@ -1,0 +1,1091 @@
+<%- include('../partials/head', { title: 'Create Virtual Machine' }) %>
+<%- include('../partials/ambient') %>
+<%- include('../partials/topbar') %>
+<%- include('../partials/sidebar') %>
+<div class="main">
+  <div class="flex-between mb-3">
+    <div>
+      <div class="muted text-sm" style="font-size:12px;margin-bottom:2px">
+        <a href="/admin" style="color:var(--text-dim)">Admin</a> / <a href="/admin/servers" style="color:var(--text-dim)">Servers</a> / Create
+      </div>
+      <h2 style="font-size:24px;font-weight:700;display:flex;align-items:center;gap:10px">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb, var(--accent) 25%, transparent);color:var(--accent)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        Create Virtual Machine
+      </h2>
+    </div>
+    <a class="btn btn-sm" href="/admin/servers">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" style="vertical-align:-2px;margin-right:4px"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      Back to Servers
+    </a>
+  </div>
+
+  <!-- Quick Template Presets -->
+  <div class="card mb-4" style="background:var(--glass);border:1px solid var(--border);padding:18px">
+    <div class="flex-between mb-2">
+      <div style="font-weight:600;font-size:14px"> Quick Sizing Presets</div>
+      <span class="muted text-sm">Click a preset to auto-configure hardware resources</span>
+    </div>
+    <div class="grid grid-4" style="gap:12px">
+      <button type="button" class="preset-card" onclick="applyPreset(1, 1024, '10G', this)">
+        <div class="preset-name"> Starter</div>
+        <div class="preset-spec">1 vCPU · 1024 MB RAM</div>
+        <div class="preset-disk">10 GB SSD</div>
+      </button>
+      <button type="button" class="preset-card active" onclick="applyPreset(2, 2048, '20G', this)">
+        <div class="preset-badge">Popular</div>
+        <div class="preset-name">Standard</div>
+        <div class="preset-spec">2 vCPUs · 2048 MB RAM</div>
+        <div class="preset-disk">20 GB SSD</div>
+      </button>
+      <button type="button" class="preset-card" onclick="applyPreset(4, 4096, '40G', this)">
+        <div class="preset-name">🔥 Compute / Dev</div>
+        <div class="preset-spec">4 vCPUs · 4096 MB RAM</div>
+        <div class="preset-disk">40 GB SSD</div>
+      </button>
+      <button type="button" class="preset-card" onclick="applyPreset(8, 8192, '80G', this)">
+        <div class="preset-name">💎 Powerhouse</div>
+        <div class="preset-spec">8 vCPUs · 8192 MB RAM</div>
+        <div class="preset-disk">80 GB SSD</div>
+      </button>
+    </div>
+  </div>
+
+  <div class="grid grid-create">
+    <!-- Main Configuration Form -->
+    <div style="display:flex;flex-direction:column;gap:22px">
+      
+      <!-- 0. Deploy Target Node -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:16px;font-size:16px">0 · Deploy Target Node</div>
+        <div class="form-group">
+          <label>Hypervisor Node *</label>
+          <select id="fNode" onchange="onNodeChange()">
+            <% for (const n of nodes) { %>
+              <option value="<%= n.id %>" data-ratio="<%= parseFloat(n.ram_overcommit_ratio) || 1 %>" data-memmb="<%= n.mem_total_mb || 0 %>" data-capmb="<%= n.mem_cap_mb || 0 %>" data-pincapmb="<%= n.mem_pinned_cap_mb || 0 %>" data-reservemb="<%= n.mem_reserve_mb || 0 %>" <%= n.id === 1 ? 'selected' : '' %>>
+                <%= n.name %> (<%= n.host %>:<%= n.port %>)<%= n.status === 'online' ? ' — Online' : ' — Offline' %>
+              </option>
+            <% } %>
+          </select>
+          <div class="form-hint">Choose which node will provision and run this virtual machine. Pick the local Primary Node or any connected remote node.</div>
+          <div id="ocHint" class="form-hint" style="display:none;color:#fbbf24;font-weight:600;margin-top:6px"></div>
+        </div>
+      </div>
+
+      <!-- 0. Virtualization Engine -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin:0 0 6px;font-size:16px">0 · Virtualization</div>
+        <div class="form-hint" style="margin-bottom:14px">A full virtual machine gets its own kernel and a hard slice of RAM. A container shares the node's kernel, so its memory figure is a soft limit — that is what makes far larger RAM plans possible on the same hardware.</div>
+        <input type="hidden" name="virt_type" id="fVirt" value="qemu"/>
+        <div class="grid grid-2" style="gap:12px">
+          <label class="virt-card selected" data-virt="qemu" onclick="selectVirt('qemu')" style="cursor:pointer;border:2px solid var(--accent);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;background:var(--glass);transition:all .18s ease">
+            <div style="font-size:24px;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.06);display:grid;place-items:center;flex-shrink:0">🖥️</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:700;font-size:14px;color:var(--text)">QEMU / KVM — Virtual Machine</div>
+              <div class="muted text-sm" style="font-size:11px">Own kernel · hard RAM allocation · qcow2 disk · VNC console</div>
+            </div>
+          </label>
+          <% if (lxcAvailable) { %>
+          <label class="virt-card" data-virt="lxc" onclick="selectVirt('lxc')" style="cursor:pointer;border:2px solid var(--border);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;background:var(--glass);transition:all .18s ease">
+            <div style="font-size:24px;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.06);display:grid;place-items:center;flex-shrink:0">📦</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:700;font-size:14px;color:var(--text)">LXC — System Container</div>
+              <div class="muted text-sm" style="font-size:11px">Shared kernel · soft RAM limit · distro rootfs · SSH only</div>
+            </div>
+          </label>
+          <% } else { %>
+          <label class="virt-card" style="cursor:not-allowed;opacity:.5;border:2px dashed var(--border);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;background:var(--glass)" title="LXC is not installed on this host">
+            <div style="font-size:24px;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.06);display:grid;place-items:center;flex-shrink:0">📦</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:700;font-size:14px;color:var(--text)">LXC — System Container</div>
+              <div class="muted text-sm" style="font-size:11px">Unavailable — install lxc &amp; lxc-templates on this host to enable</div>
+            </div>
+          </label>
+          <% } %>
+        </div>
+        <div id="lxcHint" class="form-hint" style="display:none;margin-top:12px;color:#fbbf24;font-weight:600"></div>
+      </div>
+
+      <!-- 1. Operating System Selection -->
+      <div class="card" style="padding:22px">
+        <div class="flex-between mb-3">
+          <div class="card-title" style="margin:0;font-size:16px">1 · Operating System</div>
+          <div class="os-filters" id="osFilters">
+            <button type="button" class="os-filter-btn active" onclick="filterOs('all', this)">All</button>
+            <button type="button" class="os-filter-btn" onclick="filterOs('ubuntu', this)">Ubuntu</button>
+            <button type="button" class="os-filter-btn" onclick="filterOs('debian', this)">Debian</button>
+            <button type="button" class="os-filter-btn" onclick="filterOs('fedora', this)">Fedora</button>
+            <button type="button" class="os-filter-btn" onclick="filterOs('rhel', this)">RHEL/Enterprise</button>
+          </div>
+        </div>
+
+        <div class="grid grid-3" id="osGrid" style="gap:12px">
+          <% for (let i = 0; i < osList.length; i++) { 
+             const o = osList[i]; 
+             const distro = (o[1] || '').toLowerCase();
+             const name = o[0];
+             let color = 'var(--accent)';
+             let icon = '🐧';
+             if (distro.includes('ubuntu')) { color = '#e95420'; icon = '🟠'; }
+             else if (distro.includes('debian')) { color = '#d70a53'; icon = '🔴'; }
+             else if (distro.includes('fedora')) { color = '#294172'; icon = '🔵'; }
+             else if (distro.includes('centos')) { color = '#93227f'; icon = '🟣'; }
+             else if (distro.includes('alma')) { color = '#0ea5e9'; icon = '🌐'; }
+             else if (distro.includes('rocky')) { color = '#10b981'; icon = '🟢'; }
+          %>
+            <label class="os-select-card <%= i === 0 ? 'selected' : '' %>" data-distro="<%= distro %>" style="cursor:pointer;position:relative;border:2px solid <%= i === 0 ? 'var(--accent)' : 'var(--border)' %>;border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;background:var(--glass);transition:all 0.18s ease">
+              <input type="radio" name="os" value="<%= o[0] %>" data-username="<%= o[4] || 'root' %>" <%= i === 0 ? 'checked' : '' %> style="display:none" onchange="selectOsCard(this)"/>
+              <div style="font-size:24px;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.06);display:grid;place-items:center;flex-shrink:0"><%= icon %></div>
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:700;font-size:14px;color:var(--text)"><%= o[0] %></div>
+                <div class="muted text-sm mono" style="font-size:11px"><%= o[2] || 'standard' %> · x86_64</div>
+              </div>
+              <div class="os-check" style="width:18px;height:18px;border-radius:50%;background:<%= i === 0 ? 'var(--accent)' : 'transparent' %>;border:2px solid <%= i === 0 ? 'var(--accent)' : 'var(--border)' %>;display:grid;place-items:center">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" width="10" height="10" style="display:<%= i === 0 ? 'block' : 'none' %>"><path d="M20 6L9 17l-5-5"/></svg>
+              </div>
+            </label>
+          <% } %>
+        </div>
+
+        <!-- LXC container template grid (shown only when the engine is LXC) -->
+        <div class="grid grid-3" id="lxcOsGrid" style="gap:12px;display:none">
+          <% for (let i = 0; i < lxcOsList.length; i++) {
+             const o = lxcOsList[i];
+             const distro = (o[1] || '').toLowerCase();
+             let icon = '📦';
+             if (distro.includes('ubuntu')) icon = '🟠';
+             else if (distro.includes('debian')) icon = '🔴';
+             else if (distro.includes('fedora')) icon = '🔵';
+             else if (distro.includes('centos')) icon = '🟣';
+             else if (distro.includes('alma')) icon = '🌐';
+             else if (distro.includes('rocky')) icon = '🟢';
+             else if (distro.includes('alpine')) icon = '🏔️';
+             else if (distro.includes('arch')) icon = '🔷';
+          %>
+            <label class="lxc-os-card" data-distro="<%= distro %>" style="cursor:pointer;position:relative;border:2px solid var(--border);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;background:var(--glass);transition:all 0.18s ease">
+              <input type="radio" name="os" value="<%= o[0] %>" data-username="root" style="display:none" onchange="selectOsCard(this)"/>
+              <div style="font-size:24px;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,0.06);display:grid;place-items:center;flex-shrink:0"><%= icon %></div>
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:700;font-size:14px;color:var(--text)"><%= o[0] %></div>
+                <div class="muted text-sm mono" style="font-size:11px">container · <%= o[3] || 'amd64' %></div>
+              </div>
+              <div class="os-check" style="width:18px;height:18px;border-radius:50%;background:<%= i === 0 ? 'var(--accent)' : 'transparent' %>;border:2px solid <%= i === 0 ? 'var(--accent)' : 'var(--border)' %>;display:grid;place-items:center">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" width="10" height="10" style="display:<%= i === 0 ? 'block' : 'none' %>"><path d="M20 6L9 17l-5-5"/></svg>
+              </div>
+            </label>
+          <% } %>
+        </div>
+      </div>
+
+      <!-- 2. Hardware Resources -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:18px;font-size:16px">2 · Hardware Sizing &amp; Resources</div>
+        
+        <!-- vCPUs -->
+        <div class="form-group mb-4">
+          <div class="flex-between mb-1">
+            <label style="font-weight:600;font-size:13px">Virtual CPUs (Cores)</label>
+            <span id="cpuValBadge" class="pill pill-blue mono font-bold">2 Cores</span>
+          </div>
+          <div class="flex" style="gap:14px;align-items:center">
+            <input type="range" min="1" max="16" step="1" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpusRange" style="flex:1" oninput="syncCpu(this.value)"/>
+            <input type="number" min="1" max="32" value="<%= settings['vm.default_cpus'] || '2' %>" id="fCpus" style="width:75px" oninput="syncCpu(this.value)"/>
+          </div>
+        </div>
+
+        <!-- RAM -->
+        <div class="form-group mb-4">
+          <div class="flex-between mb-1">
+            <label style="font-weight:600;font-size:13px">Memory (RAM)</label>
+            <span id="memValBadge" class="pill pill-green mono font-bold">2048 MB (2.0 GB)</span>
+          </div>
+          <div class="flex" style="gap:14px;align-items:center">
+            <input type="range" min="512" max="65536" step="256" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMemRange" style="flex:1" oninput="syncMem(this.value)"/>
+            <input type="number" min="256" max="4194304" step="128" value="<%= settings['vm.default_memory'] || '2048' %>" id="fMem" style="width:110px" oninput="onMemInput(this.value)" onchange="syncMem(this.value)"/>
+            <span class="muted text-sm" style="white-space:nowrap">MB</span>
+          </div>
+          <div id="memCapHint" class="form-hint" style="margin-top:6px"></div>
+          <div class="flex mt-2" style="gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm" onclick="syncMem(1024)">1 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(2048)">2 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(4096)">4 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(8192)">8 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(16384)">16 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(32768)">32 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(65536)">64 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMem(131072)">128 GB</button>
+            <button type="button" class="btn btn-sm" onclick="syncMemMax()">Max</button>
+          </div>
+        </div>
+
+        <!-- Storage Disk -->
+        <div class="form-group">
+          <div class="flex-between mb-1">
+            <label style="font-weight:600;font-size:13px">Disk Storage</label>
+            <span id="diskValBadge" class="pill pill-yellow mono font-bold"><%= settings['vm.default_disk'] || '20G' %></span>
+          </div>
+          <div class="flex" style="gap:10px;align-items:center">
+            <input id="fDisk" value="<%= settings['vm.default_disk'] || '20G' %>" placeholder="20G" oninput="updateSummary()"/>
+            <div class="flex" style="gap:6px">
+              <button type="button" class="btn btn-sm" onclick="setDisk('10G')">10G</button>
+              <button type="button" class="btn btn-sm" onclick="setDisk('20G')">20G</button>
+              <button type="button" class="btn btn-sm" onclick="setDisk('40G')">40G</button>
+              <button type="button" class="btn btn-sm" onclick="setDisk('80G')">80G</button>
+            </div>
+          </div>
+          <div class="form-hint">Format: 20G, 50G, 100G (QEMU QCOW2 dynamic storage)</div>
+        </div>
+        <div class="form-group">
+          <label style="font-weight:600;font-size:13px">Storage Pool</label>
+          <select id="fPool" class="input" onchange="updateSummary()"><option value="">Default pool</option></select>
+          <div class="form-hint">Leave empty to use the active default pool.</div>
+        </div>
+
+        <div class="grid grid-3" style="gap:12px;margin-top:16px">
+          <div class="form-group" style="margin:0">
+            <label>VPS Type</label>
+            <select id="fVpsType" class="input" onchange="updateSummary()">
+              <option value="kvm" <%= (settings['vm.default_vps_type'] || 'kvm') === 'kvm' ? 'selected' : '' %>>KVM / VPS</option>
+              <option value="nat" <%= (settings['vm.default_vps_type'] || 'kvm') === 'nat' ? 'selected' : '' %>>NAT VPS</option>
+              <option value="storage" <%= (settings['vm.default_vps_type'] || 'kvm') === 'storage' ? 'selected' : '' %>>Storage VPS</option>
+              <option value="highcpu" <%= (settings['vm.default_vps_type'] || 'kvm') === 'highcpu' ? 'selected' : '' %>>High CPU</option>
+              <option value="gaming" <%= (settings['vm.default_vps_type'] || 'kvm') === 'gaming' ? 'selected' : '' %>>Gaming VPS</option>
+              <option value="backup" <%= (settings['vm.default_vps_type'] || 'kvm') === 'backup' ? 'selected' : '' %>>Backup VPS</option>
+            </select>
+            <div class="form-hint">Category exposed to bots/plans (does not change QEMU hardware).</div>
+          </div>
+          <div class="form-group" style="margin:0">
+            <label>Expiry (days)</label>
+            <input id="fExpiryDays" type="number" min="0" step="1" value="<%= settings['machine.default_expiry_days'] || '0' %>" placeholder="0 = never" oninput="updateSummary()"/>
+            <div class="form-hint">0 = does not expire. Machine is auto-suspended when reached.</div>
+          </div>
+          <div class="form-group" style="margin:0">
+            <label>Backup Slots</label>
+            <input id="fBackupSlots" type="number" min="0" step="1" value="<%= settings['vm.default_backup_slots'] || '5' %>" placeholder="5" oninput="updateSummary()"/>
+            <div class="form-hint">Max automated backups kept for this machine.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Identity & Credentials -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:18px;font-size:16px">3 · Identity &amp; Credentials</div>
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label>Virtual Machine Name *</label>
+            <input id="fName" placeholder="e.g. web-server-01" required oninput="nameChanged(this.value)"/>
+            <div class="form-hint">Alphanumeric, hyphens and underscores</div>
+          </div>
+          <div class="form-group">
+            <label>Hostname</label>
+            <input id="fHost" placeholder="auto from name" oninput="updateSummary()"/>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>SSH Username</label>
+            <div class="flex" style="gap:6px">
+              <input id="fUser" value="root" placeholder="root" oninput="updateSummary()"/>
+              <button type="button" class="btn btn-sm" onclick="setUser('root')">root</button>
+              <button type="button" class="btn btn-sm" id="btnDistroUser" onclick="setDistroUser()">ubuntu</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>SSH Password</label>
+            <div class="flex" style="gap:6px">
+              <input type="text" id="fPass" placeholder="Enter or generate password" oninput="updateSummary()"/>
+              <button type="button" class="btn btn-sm btn-primary" onclick="genPassword()" title="Generate strong password">🎲 Gen</button>
+              <button type="button" class="btn btn-sm" onclick="copyPassword()" title="Copy password">📋</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group mt-2">
+          <label>Server Owner</label>
+          <select id="fOwner" onchange="updateSummary()">
+            <option value="<%= user.id %>"><%= user.username %> (you - Administrator)</option>
+            <% for (const u of users) { %>
+              <% if (u.id !== user.id) { %>
+                <option value="<%= u.id %>"><%= u.username %> · <%= u.email %></option>
+              <% } %>
+            <% } %>
+          </select>
+        </div>
+      </div>
+
+      <!-- 4. Networking & Ports -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:18px;font-size:16px">4 · Networking &amp; Port Forwarding</div>
+        
+        <div class="form-group">
+          <div class="flex-between mb-1">
+            <label>SSH Port Mapping</label>
+            <span class="muted text-sm">Auto-allocated from pool: <%= settings['vm.auto_port_min'] || '25501' %>-<%= settings['vm.auto_port_max'] || '25600' %></span>
+          </div>
+          <input id="fPort" placeholder="auto (leave blank for automatic port allocation)" oninput="updateSummary()"/>
+        </div>
+
+        <div class="form-group">
+          <label>Additional Port Forwards</label>
+          <div class="flex mb-2" style="gap:8px">
+            <input id="fFwdCustom" placeholder="e.g. 8080:80, 8443:443" oninput="customFwdsChanged(this.value)"/>
+          </div>
+          <div class="flex flex-wrap" style="gap:6px">
+            <span class="muted text-sm" style="margin-right:4px">Quick Add:</span>
+            <button type="button" class="btn btn-sm" onclick="addFwd('80:80')">+ HTTP (80)</button>
+            <button type="button" class="btn btn-sm" onclick="addFwd('443:443')">+ HTTPS (443)</button>
+            <button type="button" class="btn btn-sm" onclick="addFwd('3000:3000')">+ Node/Web (3000)</button>
+            <button type="button" class="btn btn-sm" onclick="addFwd('8080:8080')">+ Proxy (8080)</button>
+          </div>
+          <input type="hidden" id="fFwds" value=""/>
+        </div>
+
+        <div class="form-row mt-3">
+          <label class="check" style="cursor:pointer">
+            <input type="checkbox" id="fStartBoot" onchange="updateSummary()"/>
+            <span>Start VM automatically when panel boots</span>
+          </label>
+          <label class="check" style="cursor:pointer">
+            <input type="checkbox" id="fGui"/>
+            <span>GUI Window Display (host display)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 5. Image Source -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:14px;font-size:16px">5 · Image Source</div>
+        
+        <div class="grid grid-2 mb-3" style="gap:10px">
+          <label class="img-mode-card active" id="modeDownloadLabel" onclick="setImgMode('download')">
+            <input type="radio" name="imgSrc" value="download" checked style="display:none"/>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26" style="opacity:0.85"><path d="M7 18a4.5 4.5 0 0 1 0-9 6 6 0 0 1 11.6-1.6A4 4 0 0 1 18 18H7z"/></svg>
+            <div>
+              <div style="font-weight:600">Official Cloud Image</div>
+              <div class="muted text-sm" style="font-size:11px">Auto-downloaded &amp; verified (Recommended)</div>
+            </div>
+          </label>
+          <label class="img-mode-card" id="modeUploadLabel" onclick="setImgMode('upload')">
+            <input type="radio" name="imgSrc" value="upload" style="display:none"/>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="26" height="26" style="opacity:0.85"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v13"/></svg>
+            <div>
+              <div style="font-weight:600">Custom Image Upload</div>
+              <div class="muted text-sm" style="font-size:11px">Upload local .qcow2 or .img disk</div>
+            </div>
+          </label>
+        </div>
+
+        <div id="uploadBox" style="display:none;border:2px dashed var(--border);border-radius:14px;padding:24px;text-align:center;background:rgba(0,0,0,0.2)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="38" height="38" style="opacity:0.6;margin-bottom:8px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <div style="font-weight:600;margin-bottom:4px">Select your QCOW2 / RAW image file</div>
+          <div class="muted text-sm mb-3">Supported formats: .qcow2, .img, .qcow (Max: 10GB)</div>
+          <label class="btn btn-primary btn-sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+            <span>Browse Files</span>
+            <input type="file" id="fImg" accept=".qcow2,.img,.qcow" style="display:none" onchange="fileSelected(this)"/>
+          </label>
+          <div id="imgName" class="mono text-sm mt-2" style="color:var(--accent-2)"></div>
+        </div>
+      </div>
+
+      <!-- 6. Static IP & Neofetch Spoof -->
+      <div class="card" style="padding:22px">
+        <div class="card-title" style="margin-bottom:18px;font-size:16px">6 · Static IP &amp; Neofetch Spoof</div>
+
+        <div class="grid grid-4" style="gap:12px">
+          <div class="form-group" style="margin:0">
+            <label>Network Mode</label>
+            <select id="fIpMode" class="input" onchange="updateSummary(); maybeDetectNet()">
+              <option value="none" selected>None (port forward only)</option>
+              <option value="ipv4_shared">IPv4 shared</option>
+              <option value="ipv4_dedicated">IPv4 dedicated</option>
+              <option value="ipv6">IPv6 only</option>
+              <option value="dual">Dual stack</option>
+            </select>
+            <div class="form-hint">None leaves the guest on its internal SLIRP address and reaches it only through the node's forwarded port. The other modes add the static IP to the guest on first boot, but SSH forwarding via the node port stays intact either way.</div>
+            <div class="form-hint" style="margin-top:6px">
+              <% if (publicIpv4) { %>
+                This host has a public IPv4 (<span class="mono"><%= publicIpv4 %></span>), so shared-IPv4 and NAT guests are reached on that real address — no Tailscale needed.
+              <% } else { %>
+                This host has no public IPv4 (IPv6-only / NAT'd), so shared-IPv4 and NAT guests are reached on its Tailscale mesh address instead. Set one up from the installer or main menu option [15].
+              <% } %>
+            </div>
+          </div>
+          <div class="form-group" style="margin:0"><label>IPv4 Address</label><input id="fIpAddr" class="input" placeholder="10.10.0.5" list="cHostIps" oninput="netPick('4')" onchange="netPick('4')"/><datalist id="cHostIps"></datalist><datalist id="cHostIps6"></datalist></div>
+          <div class="form-group" style="margin:0"><label>IPv4 Gateway</label><input id="fIpGw" class="input" placeholder="10.10.0.1"/></div>
+          <div class="form-group" style="margin:0"><label>IPv4 Prefix</label><input id="fIpPrefix" class="input" value="24"/></div>
+          <div class="form-group" style="margin:0"><label>IPv6 Address</label><input id="fIp6Addr" class="input" placeholder="2001:db8::5" list="cHostIps6" oninput="netPick('6')" onchange="netPick('6')"/></div>
+          <div class="form-group" style="margin:0"><label>IPv6 Gateway</label><input id="fIp6Gw" class="input" placeholder="2001:db8::1"/></div>
+          <div class="form-group" style="margin:0"><label>IPv6 Prefix</label><input id="fIp6Prefix" class="input" value="64"/></div>
+          <div class="form-group" style="margin:0"><label class="check" style="cursor:pointer;margin-top:20px"><input type="checkbox" id="fNbToggle" onchange="document.getElementById('nbBox').style.display = this.checked ? '' : 'none'"/><span>Spoof neofetch (below)</span></label></div>
+        </div>
+
+        <div class="card" id="nbBox" style="padding:16px;margin-top:14px;background:rgba(0,0,0,0.18)">
+          <div class="card-title" style="margin:0 0 8px">Neofetch Spoof</div>
+          <p class="muted text-sm mb-2">Installs <code class="mono">venlix-fetch</code> so <code class="mono">neofetch</code>/<code class="mono">fastfetch</code>/<code class="mono">screenfetch</code> inside the guest show these specs instead of real hardware.</p>
+          <div class="grid grid-4" style="gap:12px">
+            <div class="form-group" style="margin:0"><label>CPU name</label><input id="fNbCpu" class="input" placeholder="Intel Xeon E5-2697 v4 @ 2.30GHz"/></div>
+            <div class="form-group" style="margin:0"><label>GPU name</label><input id="fNbGpu" class="input" placeholder="NVIDIA GeForce RTX 4090"/></div>
+            <div class="form-group" style="margin:0"><label>Memory</label><input id="fNbMem" class="input" placeholder="64GiB"/></div>
+            <div class="form-group" style="margin:0"><label>Disk</label><input id="fNbDisk" class="input" placeholder="2.0 TiB"/></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Inspector Sidebar & Launch Card -->
+    <div style="position:sticky;top:calc(var(--topbar-h) + 20px);display:flex;flex-direction:column;gap:16px">
+      <div class="card" style="padding:22px;border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 6%, var(--glass-strong));box-shadow:0 12px 30px rgba(0,0,0,0.3)">
+        <div class="flex-between mb-3" style="border-bottom:1px solid var(--border);padding-bottom:12px">
+          <div style="font-weight:700;font-size:16px">Deployment Summary</div>
+          <span class="pill pill-green" id="summaryStatus">Ready</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:13px">
+          <div class="flex-between">
+            <span class="muted">OS &amp; Distro</span>
+            <span class="font-bold" id="sumOs">Ubuntu 24.04</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">Target Node</span>
+            <span class="mono font-bold" id="sumNode">Primary Node</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">VM Name</span>
+            <span class="mono font-bold" id="sumName">my-vm</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">vCPUs</span>
+            <span class="mono" id="sumCpu">2 Cores</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">Memory</span>
+            <span class="mono" id="sumMem">2048 MB</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">Disk Size</span>
+            <span class="mono" id="sumDisk">20G</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">SSH User</span>
+            <span class="mono" id="sumUser">root</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">SSH Port</span>
+            <span class="mono" id="sumPort">Auto (25501-25600)</span>
+          </div>
+          <div class="flex-between">
+            <span class="muted">Owner</span>
+            <span id="sumOwner"><%= user.username %></span>
+          </div>
+        </div>
+
+        <hr class="hr" style="margin:16px 0"/>
+
+        <button class="btn btn-primary btn-block" style="padding:14px;font-size:15px;font-weight:700;letter-spacing:0.3px;display:flex;align-items:center;justify-content:center;gap:8px" id="btnCreate" onclick="createVm()" aria-busy="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          Deploy Virtual Machine
+        </button>
+        <div id="createProgress" class="muted text-sm text-center mt-2" style="display:none" role="status" aria-live="polite">
+          Deploying VM and preparing storage...
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<%- include('../partials/music') %>
+<%- include('../partials/foot') %>
+
+<style>
+.preset-card {
+  background: var(--glass);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  position: relative;
+  color: var(--text);
+}
+.preset-card:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--glass));
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.preset-card.active {
+  background: color-mix(in srgb, var(--accent) 22%, var(--glass));
+  border-color: var(--accent);
+  box-shadow: 0 0 16px rgba(99, 102, 241, 0.2);
+}
+.preset-name { font-weight: 700; font-size: 14px; margin-bottom: 2px; }
+.preset-spec { font-size: 12px; color: var(--text-dim); }
+.preset-disk { font-size: 11px; color: var(--accent-2); margin-top: 4px; font-weight: 600; }
+.preset-badge {
+  position: absolute; top: -8px; right: 10px;
+  background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 700; padding: 2px 7px;
+  border-radius: 10px; text-transform: uppercase;
+}
+
+.os-filters { display: flex; gap: 6px; }
+.os-filter-btn {
+  background: transparent; border: 1px solid var(--border);
+  color: var(--text-dim); padding: 4px 10px; border-radius: 8px;
+  font-size: 12px; cursor: pointer; transition: 0.15s;
+}
+.os-filter-btn:hover { color: var(--text); }
+.os-filter-btn.active {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+}
+
+.os-select-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  transform: translateY(-1px);
+}
+.os-select-card.selected {
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 14%, var(--glass)) !important;
+  box-shadow: 0 0 16px rgba(99, 102, 241, 0.25);
+}
+
+.img-mode-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--glass);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.img-mode-card:hover { border-color: var(--accent); }
+.img-mode-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--glass));
+}
+</style>
+
+<script>
+let currentDistroUser = 'ubuntu';
+
+function slugify(text) {
+  return String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function nameChanged(val) {
+  const slug = slugify(val);
+  const host = document.getElementById('fHost');
+  if (!host.dataset.manual) {
+    host.value = slug;
+  }
+  updateSummary();
+}
+document.getElementById('fHost').addEventListener('input', function() {
+  this.dataset.manual = 'true';
+});
+
+function genPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  let pass = '';
+  for (let i = 0; i < 14; i++) {
+    pass += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  document.getElementById('fPass').value = pass;
+  VP.toast('Generated strong password', 'info');
+  updateSummary();
+}
+
+function copyPassword() {
+  const p = document.getElementById('fPass').value;
+  if (!p) return VP.toast('No password to copy', 'error');
+  navigator.clipboard.writeText(p)
+    .then(() => VP.toast('Password copied!', 'success'))
+    .catch(() => VP.toast('Failed to copy', 'error'));
+}
+
+function setUser(u) {
+  document.getElementById('fUser').value = u;
+  updateSummary();
+}
+
+function setDistroUser() {
+  setUser(currentDistroUser);
+}
+
+function selectOsCard(input) {
+  // Both the QEMU grid and the LXC grid use this handler, so clear every card in
+  // both lists rather than only the QEMU ones.
+  document.querySelectorAll('.os-select-card, .lxc-os-card').forEach((c) => {
+    c.classList.remove('selected');
+    const check = c.querySelector('.os-check');
+    if (check) {
+      check.style.background = 'transparent';
+      check.style.borderColor = 'var(--border)';
+      const svg = check.querySelector('svg');
+      if (svg) svg.style.display = 'none';
+    }
+  });
+  const label = input.closest('label');
+  label.classList.add('selected');
+  const check = label.querySelector('.os-check');
+  if (check) {
+    check.style.background = 'var(--accent)';
+    check.style.borderColor = 'var(--accent)';
+    const svg = check.querySelector('svg');
+    if (svg) svg.style.display = 'block';
+  }
+
+  currentDistroUser = input.dataset.username || 'ubuntu';
+  document.getElementById('btnDistroUser').textContent = currentDistroUser;
+  updateSummary();
+}
+
+// ---------------------------------------------------------------------------
+// Virtualization engine switch. Swapping the engine changes which OS catalog is
+// valid (cloud images vs container templates), so the two grids are toggled and
+// the hidden virt_type field is what actually gets submitted.
+// ---------------------------------------------------------------------------
+function selectVirt(virt) {
+  document.getElementById('fVirt').value = virt;
+  document.querySelectorAll('.virt-card').forEach((c) => {
+    const on = c.dataset.virt === virt;
+    c.classList.toggle('selected', on);
+    c.style.borderColor = on ? 'var(--accent)' : 'var(--border)';
+  });
+
+  const isLxc = virt === 'lxc';
+  const osGrid = document.getElementById('osGrid');
+  const lxcGrid = document.getElementById('lxcOsGrid');
+  const filters = document.getElementById('osFilters');
+  if (osGrid) osGrid.style.display = isLxc ? 'none' : 'grid';
+  if (lxcGrid) lxcGrid.style.display = isLxc ? 'grid' : 'none';
+  // The distro filter buttons only apply to the cloud-image catalog.
+  if (filters) filters.style.display = isLxc ? 'none' : 'flex';
+
+  // Exactly one radio must be checked overall; re-check the first card of the
+  // grid that is now visible.
+  document.querySelectorAll('input[name="os"]').forEach((r) => { r.checked = false; });
+  const grid = isLxc ? lxcGrid : osGrid;
+  const first = grid ? grid.querySelector('input[name="os"]') : null;
+  if (first) { first.checked = true; selectOsCard(first); }
+
+  // QEMU-only knobs: a container has no qcow2 image, no VNC, no cloud-init.
+  const elPool = document.getElementById('fPool');
+  if (elPool && elPool.closest('.form-group')) elPool.closest('.form-group').style.display = isLxc ? 'none' : '';
+
+  // Disk is needed for both: QEMU uses qcow2 disk, LXC uses rootfs size
+  const elDisk = document.getElementById('fDisk');
+  if (elDisk && elDisk.closest('.form-group')) elDisk.closest('.form-group').style.display = '';
+
+  const hint = document.getElementById('lxcHint');
+  if (hint) {
+    hint.style.display = isLxc ? 'block' : 'none';
+    hint.textContent = isLxc
+      ? 'Container mode: disk defines rootfs size on the node filesystem, memory is a soft cgroup limit, and access is SSH only (no VNC).'
+      : '';
+  }
+  updateSummary();
+}
+
+function filterOs(category, btn) {
+  document.querySelectorAll('.os-filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const cards = document.querySelectorAll('.os-select-card');
+  cards.forEach(card => {
+    const d = card.dataset.distro || '';
+    if (category === 'all') {
+      card.style.display = 'flex';
+    } else if (category === 'rhel') {
+      card.style.display = (d.includes('centos') || d.includes('alma') || d.includes('rocky') || d.includes('fedora')) ? 'flex' : 'none';
+    } else {
+      card.style.display = d.includes(category) ? 'flex' : 'none';
+    }
+  });
+}
+
+function syncCpu(v) {
+  v = Math.max(1, Math.min(32, parseInt(v, 10) || 1));
+  document.getElementById('fCpus').value = v;
+  document.getElementById('fCpusRange').value = v;
+  document.getElementById('cpuValBadge').textContent = v + (v === 1 ? ' Core' : ' Cores');
+  updateSummary();
+}
+
+// Sanity bound on the typed value only — it is NOT a creation limit.
+const FALLBACK_MEM_CAP_MB = 4194304; // 4 TB
+
+// Creation ceiling: deliberately NOT tied to physical RAM. A VM may be defined
+// at any size (128 GB, 256 GB, …) regardless of the hardware — the panel only
+// pins real RAM USAGE at start time, and QEMU maps guest RAM lazily, so defining
+// a big VM costs nothing here. A "max" button and the clamping below therefore
+// use this generous bound, never the start-time pin.
+function currentNodeMemCap() {
+  return FALLBACK_MEM_CAP_MB;
+}
+
+// Re-apply the creation ceiling to the number/range inputs and update the
+// explanatory hint, which describes the separate START-time usage pin.
+// Called on load and whenever the target node changes.
+function refreshMemCap() {
+  const cap = currentNodeMemCap();
+  const num = document.getElementById('fMem');
+  const range = document.getElementById('fMemRange');
+  num.max = cap;
+  // Keep the slider usable: don't let its range explode to 4 TB. The slider is
+  // a convenience only — typing is never limited by it.
+  range.max = Math.min(cap, 262144); // up to 256 GB on the slider
+  if (parseFloat(range.value) > parseFloat(range.max)) range.value = range.max;
+
+  const sel = document.getElementById('fNode');
+  const opt = sel && sel.options[sel.selectedIndex];
+  const ratio = opt ? (parseFloat(opt.getAttribute('data-ratio')) || 1) : 1;
+  const totalMb = opt ? (parseFloat(opt.getAttribute('data-memmb')) || 0) : 0;
+  const pinCapMb = opt ? (parseFloat(opt.getAttribute('data-pincapmb')) || 0) : 0;
+  const reserveMb = opt ? (parseFloat(opt.getAttribute('data-reservemb')) || 0) : 0;
+  const hint = document.getElementById('memCapHint');
+  if (hint) {
+    if (pinCapMb > 0) {
+      hint.innerHTML = 'Creation is unlimited \u2014 define any RAM size. At <b>start</b>, running VMs are capped to <b>' + (pinCapMb / 1024).toFixed(1) + ' GB</b> total' + (reserveMb > 0 ? (' so the ' + (reserveMb / 1024).toFixed(1) + ' GB reserved for the panel stays free and the VPS/panel cannot be OOM-killed.') : '.');
+      hint.style.color = '#38bdf8';
+    } else if (totalMb > 0 && ratio > 1) {
+      hint.innerHTML = 'Creation is unlimited \u00b7 node overcommit ' + ratio.toFixed(1) + '\u00d7 \u00b7 VMs may run up to <b>' + Math.round((totalMb * ratio) / 1024) + ' GB</b> total.';
+      hint.style.color = '#fbbf24';
+    } else if (totalMb > 0) {
+      hint.textContent = 'Creation is unlimited. Strict mode at start \u00b7 a VM only starts when real free RAM fits it.';
+      hint.style.color = '';
+    } else {
+      hint.textContent = 'Creation is unlimited \u2014 RAM usage is pinned to a safe level at start.';
+      hint.style.color = '';
+    }
+  }
+  return cap;
+}
+
+// Free typing: never rewrite the field while the user is typing, otherwise the
+// first keystroke ("1") would be clamped up to the 256 MB floor mid-entry.
+// Only the badge/slider/summary update live. Clamping happens on commit.
+function onMemInput(v) {
+  const n = parseInt(v, 10);
+  const badge = document.getElementById('memValBadge');
+  if (!Number.isFinite(n) || n <= 0) {
+    badge.textContent = '\u2014 MB';
+    updateSummary();
+    return;
+  }
+  const range = document.getElementById('fMemRange');
+  if (n <= parseFloat(range.max)) range.value = n;
+  const gb = (n % 1024 === 0) ? (n / 1024).toFixed(0) : (n / 1024).toFixed(1);
+  badge.textContent = `${n} MB (${gb} GB)`;
+  updateSummary();
+}
+
+// Clamp to [256, node cap] and write the normalised value back to the field.
+function syncMem(v) {
+  const cap = currentNodeMemCap();
+  v = Math.max(256, Math.min(cap, parseInt(v, 10) || 512));
+  document.getElementById('fMem').value = v;
+  document.getElementById('fMemRange').value = v;
+  const gb = (v % 1024 === 0) ? (v / 1024).toFixed(0) : (v / 1024).toFixed(1);
+  document.getElementById('memValBadge').textContent = `${v} MB (${gb} GB)`;
+  updateSummary();
+}
+
+// Read the committed RAM value for submission, clamping against the cap so a
+// value typed and submitted without a blur still goes out normalised.
+function commitMemMb() {
+  const cap = currentNodeMemCap();
+  const v = parseInt(document.getElementById('fMem').value, 10);
+  const n = Math.max(256, Math.min(cap, Number.isFinite(v) ? v : 512));
+  document.getElementById('fMem').value = n;
+  return n;
+}
+
+function syncMemMax() {
+  // Jump to the slider's ceiling, not to currentNodeMemCap() — the latter is a
+  // 4 TB typing sanity bound, while the slider tops out at a sane 256 GB.
+  const range = document.getElementById('fMemRange');
+  syncMem(parseInt(range.max, 10) || 262144);
+}
+
+function onNodeChange() {
+  refreshMemCap();
+  // Re-clamp the current value against the newly selected node's ceiling.
+  syncMem(document.getElementById('fMem').value);
+}
+
+function setDisk(d) {
+  document.getElementById('fDisk').value = d;
+  document.getElementById('diskValBadge').textContent = d;
+  updateSummary();
+}
+
+function applyPreset(cpus, mem, disk, btn) {
+  document.querySelectorAll('.preset-card').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  syncCpu(cpus);
+  syncMem(mem);
+  setDisk(disk);
+  VP.toast(`Applied ${btn.querySelector('.preset-name').textContent.trim()} preset`, 'info');
+}
+
+function addFwd(pair) {
+  const cur = (document.getElementById('fFwdCustom').value || '').split(',').map(s=>s.trim()).filter(Boolean);
+  if (!cur.includes(pair)) {
+    cur.push(pair);
+    document.getElementById('fFwdCustom').value = cur.join(', ');
+    customFwdsChanged(document.getElementById('fFwdCustom').value);
+  }
+}
+
+function customFwdsChanged(val) {
+  document.getElementById('fFwds').value = val;
+  updateSummary();
+}
+
+function setImgMode(mode) {
+  document.getElementById('modeDownloadLabel').classList.toggle('active', mode === 'download');
+  document.getElementById('modeUploadLabel').classList.toggle('active', mode === 'upload');
+  document.getElementById('uploadBox').style.display = mode === 'upload' ? 'block' : 'none';
+  updateSummary();
+}
+
+function fileSelected(input) {
+  const f = input.files[0];
+  const el = document.getElementById('imgName');
+  if (f) {
+    el.textContent = `Selected: ${f.name} (${VP.fmtBytes(f.size)})`;
+  } else {
+    el.textContent = '';
+  }
+}
+
+function updateSummary() {
+  const osEl = document.querySelector('input[name="os"]:checked');
+  const osName = osEl ? osEl.value : 'Ubuntu 24.04';
+  const name = document.getElementById('fName').value || 'my-vm';
+  const cpus = document.getElementById('fCpus').value || '2';
+  const mem = document.getElementById('fMem').value || '2048';
+  const disk = document.getElementById('fDisk').value || '20G';
+  const user = document.getElementById('fUser').value || 'root';
+  const port = document.getElementById('fPort').value || 'Auto (25501-25600)';
+  const ownerSel = document.getElementById('fOwner');
+  const owner = ownerSel ? ownerSel.options[ownerSel.selectedIndex].text.split('·')[0].trim() : '';
+  const nodeSel = document.getElementById('fNode');
+  const nodeLabel = nodeSel ? nodeSel.options[nodeSel.selectedIndex].text.split(' (')[0].trim() : 'Primary Node';
+  const nodeRatio = nodeSel ? (parseFloat(nodeSel.options[nodeSel.selectedIndex].getAttribute('data-ratio')) || 1) : 1;
+  const nodePinCap = nodeSel ? (parseFloat(nodeSel.options[nodeSel.selectedIndex].getAttribute('data-pincapmb')) || 0) : 0;
+  const ocHint = document.getElementById('ocHint');
+  if (ocHint) {
+    if (nodeRatio > 1) {
+      ocHint.style.display = 'block';
+      ocHint.textContent = '\u26a0 Selected node has ' + nodeRatio.toFixed(1) + '\u00d7 RAM overcommit enabled (allocation may exceed physical). A pinned safety limit' + (nodePinCap > 0 ? ' of ' + (nodePinCap / 1024).toFixed(1) + ' GB' : '') + ' caps real usage so the panel cannot be OOM-killed.';
+    } else {
+      ocHint.style.display = 'none';
+    }
+  }
+
+  document.getElementById('sumOs').textContent = osName;
+  document.getElementById('sumNode').textContent = nodeLabel;
+  document.getElementById('sumName').textContent = slugify(name);
+  document.getElementById('sumCpu').textContent = cpus + (cpus === '1' ? ' Core' : ' Cores');
+  document.getElementById('sumMem').textContent = mem + ' MB (' + (parseInt(mem,10)/1024).toFixed(1) + ' GB)';
+  document.getElementById('sumDisk').textContent = disk.toUpperCase();
+  document.getElementById('sumUser').textContent = user;
+  document.getElementById('sumPort').textContent = port ? port : 'Auto';
+  document.getElementById('sumOwner').textContent = owner;
+}
+
+async function createVm() {
+  const nameInput = document.getElementById('fName');
+  const rawName = nameInput.value.trim();
+  const slug = slugify(rawName);
+
+  if (!slug) {
+    nameInput.focus();
+    return VP.toast('Please enter a valid VM name', 'error');
+  }
+
+  const btn = document.getElementById('btnCreate');
+  const prog = document.getElementById('createProgress');
+  // Re-entrancy guard: btn.disabled covers clicks, this covers a second
+  // programmatic call (form submit, console) against a VM already deploying.
+  if (btn.getAttribute('aria-busy') === 'true') return;
+  btn.setAttribute('aria-busy', 'true');
+  btn.disabled = true;
+  prog.style.display = 'block';
+
+  const fd = new FormData();
+  fd.append('os', (document.querySelector('input[name="os"]:checked') || {}).value);
+  fd.append('name', slug);
+  fd.append('hostname', document.getElementById('fHost').value || slug);
+  fd.append('username', document.getElementById('fUser').value || 'root');
+  fd.append('password', document.getElementById('fPass').value || '');
+  fd.append('memory', commitMemMb());
+  fd.append('cpus', document.getElementById('fCpus').value || '2');
+  fd.append('disk_size', (document.getElementById('fDisk').value || '20G').toUpperCase());
+  fd.append('storage_pool', document.getElementById('fPool').value || '');
+  fd.append('ssh_port', document.getElementById('fPort').value || '');
+  
+  const rawFwds = document.getElementById('fFwdCustom').value || '';
+  const parsedFwds = rawFwds.split(',').map(s=>s.trim()).filter(Boolean).map(p=>{
+    const[h,g]=p.split(':');
+    return { host: parseInt(h,10), guest: parseInt(g,10) };
+  }).filter(p => !isNaN(p.host) && !isNaN(p.guest));
+  fd.append('port_forwards', JSON.stringify(parsedFwds));
+
+  fd.append('start_on_boot', document.getElementById('fStartBoot').checked ? '1' : '0');
+  fd.append('gui_mode', document.getElementById('fGui').checked ? '1' : '0');
+  fd.append('owner_id', document.getElementById('fOwner').value);
+  fd.append('node_id', (document.getElementById('fNode') || {}).value || '1');
+
+  fd.append('ip_mode', document.getElementById('fIpMode').value);
+  fd.append('ip_address', document.getElementById('fIpAddr').value.trim());
+  fd.append('ip_gateway', document.getElementById('fIpGw').value.trim());
+  fd.append('ip_prefix', document.getElementById('fIpPrefix').value.trim() || '24');
+  fd.append('ipv6_address', document.getElementById('fIp6Addr').value.trim());
+  fd.append('ipv6_gateway', document.getElementById('fIp6Gw').value.trim());
+  fd.append('ipv6_prefix', document.getElementById('fIp6Prefix').value.trim() || '64');
+  if (document.getElementById('fNbToggle').checked) {
+    fd.append('neofetch_cpu', document.getElementById('fNbCpu').value.trim());
+    fd.append('neofetch_gpu', document.getElementById('fNbGpu').value.trim());
+    fd.append('neofetch_mem', document.getElementById('fNbMem').value.trim());
+    fd.append('neofetch_disk', document.getElementById('fNbDisk').value.trim());
+  }
+
+  fd.append('vps_type', document.getElementById('fVpsType').value);
+  fd.append('virt_type', (document.getElementById('fVirt') || {}).value || 'qemu');
+  fd.append('expiry_days', (document.getElementById('fExpiryDays').value || '0'));
+  fd.append('backup_slots', (document.getElementById('fBackupSlots').value || '5'));
+
+  if ((document.querySelector('input[name="imgSrc"]:checked') || {}).value === 'upload') {
+    const f = document.getElementById('fImg').files[0];
+    if (f) fd.append('image', f);
+  }
+
+  try {
+    const r = await fetch('/admin/servers/create', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Failed to create server');
+    VP.toast('VM Created successfully! SSH Port: ' + d.vm.ssh_port, 'success');
+    setTimeout(() => { location.href = '/admin/servers/' + d.vm.id; }, 900);
+  } catch (e) {
+    VP.toast(e.message, 'error');
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+    prog.style.display = 'none';
+  }
+}
+
+// Initial password & summary setup
+let _netDetected = false;
+window._host4 = [];
+window._host6 = [];
+window._gw = '';
+window._gw6 = '';
+function dropCidr(v) { const s = String(v || '').trim(); const i = s.lastIndexOf('/'); return i > 0 ? s.slice(0, i).trim() : s; }
+function v4mask(p) { const m = [0, 0, 0, 0]; let r = Math.max(0, Math.min(32, parseInt(p, 10) || 24)); for (let i = 0; i < 4; i++) { m[i] = r >= 8 ? 255 : (r > 0 ? 256 - (1 << (8 - r)) : 0); r -= 8; if (r < 0) r = 0; } return m; }
+function netBase(ip, prefix) {
+  if (String(ip).includes(':')) {
+    const p = Math.max(0, Math.min(128, parseInt(prefix, 10) || 64));
+    let s = String(ip).toLowerCase(); let head = s, tail = '';
+    const d = s.indexOf('::');
+    if (d >= 0) { head = s.slice(0, d); tail = s.slice(d + 2); }
+    const L = head ? head.split(':') : []; const R = tail ? tail.split(':') : [];
+    const G = L.concat(Array(Math.max(0, 8 - L.length - R.length)).fill('0'), R).map((g) => g.padStart(4, '0'));
+    if (G.length !== 8) return '';
+    const bytes = [];
+    for (const g of G) bytes.push(parseInt(g.slice(0, 2), 16), parseInt(g.slice(2, 4), 16));
+    for (let i = 0; i < 16; i++) {
+      const bp = (i + 1) * 8;
+      if (p < bp) {
+        const k = Math.max(0, 8 - (bp - p));
+        bytes[i] = bytes[i] & (k >= 8 ? 255 : (k > 0 ? 256 - (1 << (8 - k)) : 0));
+      }
+    }
+    const out = [];
+    for (let i = 0; i < 16; i += 2) out.push(((bytes[i] << 8) | bytes[i + 1]).toString(16).padStart(4, '0'));
+    return out.join(':');
+  }
+  const o = String(ip).split('.').map(Number);
+  if (o.length !== 4 || o.some(isNaN)) return '';
+  const m = v4mask(prefix);
+  return o.map((v, i) => v & m[i]).join('.');
+}
+function gwFrom(ip, prefix) {
+  if (ip.includes(':')) { const n = netBase(ip, prefix); return n ? n + ':1' : ''; }
+  const p = Math.max(0, Math.min(32, parseInt(prefix, 10) || 24));
+  if (p >= 31) return ip;
+  const n = netBase(ip, p); if (!n) return '';
+  const parts = n.split('.').map(Number);
+  return parts.slice(0, 3).join('.') + '.' + (parts[3] === 255 ? 254 : parts[3] + 1);
+}
+function netPick(side) {
+  const is6 = side === '6';
+  const addr = document.getElementById(is6 ? 'fIp6Addr' : 'fIpAddr');
+  const gw = document.getElementById(is6 ? 'fIp6Gw' : 'fIpGw');
+  const pre = document.getElementById(is6 ? 'fIp6Prefix' : 'fIpPrefix');
+  let raw = dropCidr(addr.value);
+  if (raw && raw !== addr.value) addr.value = raw;
+  if (!raw) return;
+  const pool = is6 ? window._host6 : window._host4;
+  const hit = (pool || []).find((a) => a.addr === raw);
+  if (hit) {
+    if (!pre.value.trim()) pre.value = String(hit.prefix);
+    if (!gw.value.trim()) gw.value = (is6 ? window._gw6 : window._gw) || '';
+  }
+  if (!gw.value.trim() && raw) gw.value = gwFrom(raw, pre.value || (is6 ? 64 : 24));
+  if (is6) { document.getElementById('fIpPrefix').value = document.getElementById('fIpPrefix').value || '24'; }
+  updateSummary();
+}
+async function maybeDetectNet() {
+  const mode = document.getElementById('fIpMode').value;
+  if (mode === 'none' || mode === 'nat' || _netDetected) return;
+  try {
+    const d = await VP.api('/admin/host/network');
+    window._gw = d.gateway || '';
+    window._gw6 = d.gateway6 || '';
+    window._host4 = (d.addresses || []).map((a) => ({ addr: dropCidr(a.cidr || a.addr), prefix: String(a.prefix || '24') }));
+    window._host6 = (d.addresses_v6 || []).map((a) => ({ addr: dropCidr(a.cidr || a.addr), prefix: String(a.prefix || '64') }));
+    const dl4 = document.getElementById('cHostIps');
+    const dl6 = document.getElementById('cHostIps6');
+    if (dl4) dl4.innerHTML = window._host4.map((a) => '<option value="' + a.addr + '"></option>').join('');
+    if (dl6) dl6.innerHTML = window._host6.map((a) => '<option value="' + a.addr + '"></option>').join('');
+    const fill = (id, v) => { const el = document.getElementById(id); if (el && v && !el.value.trim()) el.value = v; };
+    fill('fIpGw', window._gw); fill('fIp6Gw', window._gw6);
+    if (window._host4[0]) fill('fIpPrefix', window._host4[0].prefix);
+    if (window._host6[0]) fill('fIp6Prefix', window._host6[0].prefix);
+    _netDetected = true;
+  } catch (_) {}
+}
+
+const urlParams = new URLSearchParams(window.location.search);
+const targetOwner = urlParams.get('owner_id');
+if (targetOwner && document.getElementById('fOwner')) {
+  document.getElementById('fOwner').value = targetOwner;
+}
+(async function loadPools() {
+  try {
+    const res = await VP.api('/admin/infra/pools');
+    const sel = document.getElementById('fPool');
+    (res.pools || []).filter((p) => p.active === 1 || p.active === true).forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.name;
+      opt.textContent = p.name + ' (' + p.type + ')';
+      sel.appendChild(opt);
+    });
+  } catch (_) { /* pools unavailable — default pool is used */ }
+})();
+genPassword();
+refreshMemCap();
+syncMem(document.getElementById('fMem').value);
+updateSummary();
+</script>

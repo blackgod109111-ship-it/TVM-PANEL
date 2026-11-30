@@ -1,0 +1,341 @@
+<%- include('../partials/head', { title: 'Nodes & Cluster Overview' }) %>
+<%- include('../partials/ambient') %>
+<%- include('../partials/topbar') %>
+<%- include('../partials/sidebar') %>
+
+<style>
+.form-grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+@media (max-width:720px){ .form-grid{ grid-template-columns:1fr; } }
+.node-card { transition: transform .15s ease, border-color .15s ease; }
+.node-card:hover { transform: translateY(-2px); }
+</style>
+
+<div class="main">
+  <div class="flex-between mb-4" style="flex-wrap:wrap;gap:12px">
+    <div>
+      <h2 style="font-size:24px;font-weight:800;letter-spacing:-0.4px;margin:0">Nodes &amp; Cluster Overview</h2>
+      <div class="muted" style="margin-top:4px">Manage all hypervisor nodes and their live health telemetry</div>
+    </div>
+    <button class="btn btn-primary" onclick="document.getElementById('addNodeCard').classList.toggle('hidden')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M12 5v14M5 12h14"/></svg>
+      Add Node
+    </button>
+    <button class="btn" onclick="updateAllNodes()" title="Pull latest agent code to every online node">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></svg>
+      Update All Nodes
+    </button>
+    <button class="btn" onclick="document.getElementById('joinKeyCard').classList.toggle('hidden')" title="Paste a connect key from a fresh node install">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+      Connect With Node Key
+    </button>
+  </div>
+
+  <% if (typeof error !== 'undefined' && error) { %>
+    <div class="alert" style="margin-bottom:16px;padding:12px 16px;border:1px solid var(--red);border-radius:12px;color:var(--red)"><%= error %></div>
+  <% } %>
+
+  <!-- Add Node Form -->
+  <div id="addNodeCard" class="card mb-4 hidden" style="padding:22px">
+    <div class="card-title mb-3" style="margin:0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+      Connect a New Hypervisor Node
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Node Name</label>
+        <input id="n_name" placeholder="Node-2-Mumbai" />
+      </div>
+      <div class="form-group">
+        <label>Location</label>
+        <input id="n_location" placeholder="Mumbai, IN" />
+      </div>
+      <div class="form-group">
+        <label>Host (IP or URL)</label>
+        <input id="n_host" placeholder="203.0.113.10" />
+      </div>
+      <div class="form-group">
+        <label>Agent Port</label>
+        <input id="n_port" type="number" value="3005" />
+      </div>
+      <div class="form-group" style="grid-column:1 / -1">
+        <label>Agent Token (shared secret)</label>
+        <input id="n_token" data-secret placeholder="paste the token you set in install-node.sh" />
+      </div>
+    </div>
+    <div class="flex right mt-3" style="gap:8px">
+      <button class="btn" onclick="document.getElementById('addNodeCard').classList.add('hidden')">Cancel</button>
+      <button class="btn btn-primary" onclick="addNode()">Connect Node</button>
+    </div>
+  </div>
+
+  <!-- Connect With Node Key Form -->
+  <div id="joinKeyCard" class="card mb-4 hidden" style="padding:22px">
+    <div class="card-title mb-3" style="margin:0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+      Connect Node With Key
+    </div>
+    <div class="form-grid">
+      <div class="form-group" style="grid-column:1 / -1">
+        <label>Connect Key (from the new VPS installer)</label>
+        <input id="jk_key" data-secret placeholder="XXXX-XXXX-XXXX@203.0.113.10:3005" class="mono" />
+      </div>
+      <div class="form-group">
+        <label>Location (optional)</label>
+        <input id="jk_location" placeholder="Mumbai, IN" />
+      </div>
+    </div>
+    <div class="flex right mt-3" style="gap:8px">
+      <button class="btn" onclick="document.getElementById('joinKeyCard').classList.add('hidden')">Cancel</button>
+      <button class="btn btn-primary" onclick="connectNodeWithKey()">Connect Node</button>
+    </div>
+  </div>
+
+  <!-- Cluster Stats Grid -->
+  <div class="grid grid-4 mb-4">
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(99,102,241,0.15);color:#818cf8">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= cluster.vms.total %></div>
+        <div class="stat-label">Total Virtual Machines</div>
+      </div>
+    </div>
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(16,185,129,0.15);color:#34d399">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      </div>
+      <div>
+        <div class="stat-value" style="color:#34d399"><%= cluster.vms.running %></div>
+        <div class="stat-label">Running Online</div>
+      </div>
+    </div>
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(56,189,248,0.15);color:#38bdf8">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= cluster.online_nodes %> <span style="font-size:13px;color:var(--text-dim)">/ <%= cluster.node_count %></span></div>
+        <div class="stat-label">Nodes Online</div>
+      </div>
+    </div>
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(245,158,11,0.15);color:#fbbf24">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= cluster.capacity.cpu %> <span style="font-size:13px;color:var(--text-dim)">vCPU</span></div>
+        <div class="stat-label">Cluster Capacity</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resource Allocation Grid -->
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:20px">
+    <% const gb = (mb) => (mb/1024).toFixed(1); %>
+    <div class="card" style="padding:18px">
+      <div class="flex-between" style="margin-bottom:10px">
+        <span class="muted text-sm font-bold" style="text-transform:uppercase;letter-spacing:.4px;font-size:10.5px">Total RAM</span>
+        <span class="mono font-bold" style="font-size:18px"><%= gb(cluster.capacity.memory_mb) %> <span style="font-size:11px;color:var(--text-dim)">GB</span></span>
+      </div>
+      <div style="background:rgba(0,0,0,0.35);border:1px solid var(--border);border-radius:10px;height:8px;overflow:hidden;margin-bottom:12px">
+        <div style="width:<%= Math.min(100,cluster.usage.memory_percent) %>%;height:100%;background:linear-gradient(90deg,#818cf8,#6366f1);border-radius:10px"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px">
+        <div><span class="muted text-xs">Used</span><div class="font-bold"><%= gb(cluster.usage.memory_used_mb) %> GB <span class="muted">(<%= cluster.usage.memory_percent %>%)</span></div></div>
+        <div><span class="muted text-xs">Remaining</span><div class="font-bold" style="color:#34d399"><%= gb(cluster.usage.memory_remaining_mb) %> GB</div></div>
+      </div>
+    </div>
+    <div class="card" style="padding:18px">
+      <div class="flex-between" style="margin-bottom:10px">
+        <span class="muted text-sm font-bold" style="text-transform:uppercase;letter-spacing:.4px;font-size:10.5px">Total Cores</span>
+        <span class="mono font-bold" style="font-size:18px"><%= cluster.capacity.cpu %> <span style="font-size:11px;color:var(--text-dim)">vCPU</span></span>
+      </div>
+      <div style="background:rgba(0,0,0,0.35);border:1px solid var(--border);border-radius:10px;height:8px;overflow:hidden;margin-bottom:12px">
+        <div style="width:<%= Math.min(100,cluster.usage.cpu_percent) %>%;height:100%;background:linear-gradient(90deg,#34d399,#10b981);border-radius:10px"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px">
+        <div><span class="muted text-xs">Used</span><div class="font-bold"><%= cluster.usage.cpu_used %> <span class="muted">(<%= cluster.usage.cpu_percent %>%)</span></div></div>
+        <div><span class="muted text-xs">Remaining</span><div class="font-bold" style="color:#34d399"><%= cluster.usage.cpu_remaining %></div></div>
+      </div>
+    </div>
+    <div class="card" style="padding:18px">
+      <div class="flex-between" style="margin-bottom:10px">
+        <span class="muted text-sm font-bold" style="text-transform:uppercase;letter-spacing:.4px;font-size:10.5px">Total Disk</span>
+        <span class="mono font-bold" style="font-size:18px"><%= cluster.capacity.disk_gb %> <span style="font-size:11px;color:var(--text-dim)">GB</span></span>
+      </div>
+      <div style="background:rgba(0,0,0,0.35);border:1px solid var(--border);border-radius:10px;height:8px;overflow:hidden;margin-bottom:12px">
+        <div style="width:<%= Math.min(100,cluster.usage.disk_percent) %>%;height:100%;background:linear-gradient(90deg,#fbbf24,#f59e0b);border-radius:10px"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px">
+        <div><span class="muted text-xs">Used</span><div class="font-bold"><%= cluster.usage.disk_used_gb %> GB <span class="muted">(<%= cluster.usage.disk_percent %>%)</span></div></div>
+        <div><span class="muted text-xs">Remaining</span><div class="font-bold" style="color:#34d399"><%= cluster.usage.disk_remaining_gb %> GB</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nodes List -->
+  <div class="card">
+    <div class="flex-between mb-3">
+      <div class="card-title" style="margin:0">Connected Hypervisor Nodes (<%= cluster.nodes.length %>)</div>
+      <button class="btn btn-sm" onclick="refreshCluster()">Refresh</button>
+    </div>
+
+    <% if (cluster.nodes.length === 0) { %>
+      <div class="empty">
+        <p style="font-size:15px;font-weight:600;color:var(--text)">No nodes connected yet</p>
+      </div>
+    <% } else { %>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <% for (const n of cluster.nodes) { %>
+        <% const s = n.stats; %>
+        <div class="node-card card" style="padding:18px;border:1px solid <%= n.status === 'online' ? 'var(--border)' : 'rgba(248,113,113,0.4)' %>">
+          <div class="flex-between" style="flex-wrap:wrap;gap:12px">
+            <div class="flex" style="gap:14px;align-items:center">
+              <div style="width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg, var(--accent), var(--accent-2));display:grid;place-items:center;color:#fff">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="24" height="24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+              </div>
+              <div>
+                <div class="flex" style="gap:8px;align-items:center">
+                  <span class="font-bold" style="font-size:16px;color:#fff"><%= n.name %></span>
+                  <% if (n.agent) { %>
+                    <span class="pill <%= n.status === 'online' ? 'pill-green' : 'pill-red' %> font-bold"><%= n.status === 'online' ? '● Online' : 'Offline' %></span>
+                  <% } else { %>
+                    <span class="pill pill-blue font-bold">Local / Panel</span>
+                  <% } %>
+                  <% if (n.id === 1) { %><span class="pill pill-blue font-bold">Primary</span><% } %>
+                </div>
+                <div class="muted text-sm mono" style="font-size:12px"><%= n.host %>:<%= n.port %><%= n.location ? ' · ' + n.location : '' %></div>
+              </div>
+            </div>
+            <div class="flex right" style="gap:8px;align-items:center">
+              <span class="mono text-sm muted"><%= n.vm_running %> / <%= n.vm_total %> VMs</span>
+              <a class="btn btn-primary btn-sm" href="/admin/nodes/<%= n.id %>">
+                View Overview
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13" style="margin-left:4px"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              </a>
+              <button class="btn btn-sm" onclick="updateNode(<%= n.id %>)" title="Pull latest agent code to this node"><%= n.id === 1 ? '' : '' %>Update</button>
+              <% if (n.id !== 1) { %>
+                <button class="btn btn-sm btn-danger" onclick="deleteNode(<%= n.id %>)" title="Remove node">Remove</button>
+              <% } %>
+            </div>
+          </div>
+
+          <% if (s) { %>
+          <div class="grid grid-3" style="gap:12px;margin-top:14px">
+            <div class="flex" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:11px 14px">
+              <span class="pill pill-blue mono font-bold"><%= s.cpu.percent %>%</span>
+              <div style="margin-left:8px">
+                <div class="muted text-sm" style="font-size:10.5px">CPU</div>
+                <div style="font-weight:700;font-size:13px"><%= s.cpu.cores_count %> Cores</div>
+              </div>
+            </div>
+            <div class="flex" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:11px 14px">
+              <span class="pill pill-green mono font-bold"><%= s.memory.percent %>%</span>
+              <div style="margin-left:8px">
+                <div class="muted text-sm" style="font-size:10.5px">RAM</div>
+                <div style="font-weight:700;font-size:13px"><%= (s.memory.used_mb/1024).toFixed(1) %> / <%= (s.memory.total_mb/1024).toFixed(1) %> GB<% if (s.memory.container_capped) { %> <span class="pill pill-yellow font-bold" title="This node runs inside a container capped at <%= (s.memory.cgroup_limit_mb/1024).toFixed(0) %> GB; the host has <%= (s.memory.host_total_mb/1024).toFixed(0) %> GB">capped@<%= (s.memory.cgroup_limit_mb/1024).toFixed(0) %>GB</span><% } %><% const ratio = parseFloat(n.ram_overcommit_ratio) || 1; if (ratio > 1) { %> <span class="pill pill-yellow font-bold" title="RAM overcommit enabled: VMs may be allocated up to <%= ((s.memory.total_mb/1024)*ratio).toFixed(0) %> GB total (<%= ratio.toFixed(1) %>× the <%= (s.memory.total_mb/1024).toFixed(0) %> GB physical). Under heavy concurrent load the host can thrash swap or trigger the OOM killer."><%= ratio.toFixed(1) %>× overcommit</span><% } %><% const pinCap = parseInt(n.vm_ram_cap_mb, 10) || 0; if (pinCap > 0) { %> <span class="pill pill-blue font-bold" title="Pinned VM RAM limit: guests may hold at most <%= (pinCap/1024).toFixed(0) %> GB at once. The remaining <%= ((parseInt(n.vm_ram_reserve_mb,10)||0)/1024).toFixed(0) %> GB is reserved for the panel so it can never be OOM-killed.">pin <%= (pinCap/1024).toFixed(0) %> GB</span><% } %><% if (s.swap && s.swap.total_mb > 0) { %>
+                  <div class="muted" style="font-size:10.5px;font-weight:400;margin-top:2px" title="Swap is disk-backed and slower than RAM. RAM + swap = <%= (s.memory_committed_mb/1024).toFixed(0) %> GB of host memory the node can commit to.">+ <%= (s.swap.total_mb/1024).toFixed(0) %> GB swap &middot; <%= (s.memory_committed_mb/1024).toFixed(0) %> GB total</div>
+                <% } %></div>
+              </div>
+            </div>
+            <div class="flex" style="background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:12px;padding:11px 14px">
+              <span class="pill pill-yellow mono font-bold"><%= s.disk.percent %>%</span>
+              <div style="margin-left:8px">
+                <div class="muted text-sm" style="font-size:10.5px">Storage</div>
+                <div style="font-weight:700;font-size:13px"><%= s.disk.used_gb %> / <%= s.disk.total_gb %> GB</div>
+              </div>
+            </div>
+          </div>
+
+          <% if (s.specs) { %>
+          <div style="margin-top:14px;background:rgba(0,0,0,0.25);border:1px solid var(--border);border-radius:12px;padding:14px 16px">
+            <div class="muted text-sm font-bold" style="text-transform:uppercase;letter-spacing:.4px;font-size:10.5px;margin-bottom:10px">Node Specs</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 16px;font-size:13px">
+              <div><span class="muted text-sm">CPU</span><div style="font-weight:700"><%= s.specs.cpu_model %></div><div class="muted text-xs"><%= s.specs.cpu_cores %> cores</div></div>
+              <div><span class="muted text-sm">RAM</span><div style="font-weight:700"><%= s.specs.ram_total_gb %> GB</div></div>
+              <div><span class="muted text-sm">Storage</span><div style="font-weight:700"><%= s.specs.disk_total_gb %> GB</div></div>
+              <div><span class="muted text-sm">OS / Platform</span><div style="font-weight:700"><%= s.specs.platform %></div></div>
+              <div><span class="muted text-sm">Hypervisor</span>
+                <div style="font-weight:700">
+                  <span class="pill <%= s.specs.kvm ? 'pill-green' : 'pill-red' %> font-bold"><%= s.specs.kvm ? 'KVM' : 'No-KVM' %></span>
+                  <%= s.specs.qemu_installed ? 'QEMU ' + (s.specs.qemu_version || '') : '' %>
+                </div>
+              </div>
+              <div><span class="muted text-sm">IP</span><div style="font-weight:700" class="mono"><%= s.ip || '—' %></div></div>
+            </div>
+          </div>
+          <% } %>
+          <% } else if (n.agent) { %>
+            <div class="muted text-sm mt-3">Node is unreachable — the agent did not respond. Check the agent service (<code class="mono">systemctl status venlix-node</code>) and that this panel can reach <code class="mono"><%= n.host %>:<%= n.port %></code>.</div>
+          <% } else { %>
+            <div class="muted text-sm mt-3">This is the local panel node placeholder — the panel itself runs here. Add real hypervisor nodes (with the agent) to see live machine specs and health.</div>
+          <% } %>
+        </div>
+      <% } %>
+    </div>
+    <% } %>
+  </div>
+</div>
+<%- include('../partials/music') %>
+<%- include('../partials/foot') %>
+
+<script>
+function vpToken(){ const m=document.cookie.match(/(?:^|;\s*)token=([^;]+)/); return m?m[1]:''; }
+async function addNode() {
+  const body = {
+    name: document.getElementById('n_name').value,
+    host: document.getElementById('n_host').value,
+    port: parseInt(document.getElementById('n_port').value || '3005', 10),
+    agent_token: document.getElementById('n_token').value,
+    location: document.getElementById('n_location').value
+  };
+  if (!body.name || !body.host || !body.agent_token) return VP.toast('Node name, host and token are required', 'error');
+  try {
+    await VP.api('/api/admin/nodes', { method: 'POST', body });
+    VP.toast('Node connected', 'success');
+    setTimeout(() => location.reload(), 700);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+async function deleteNode(id) {
+  if (!confirm('Remove this node? This cannot be undone.')) return;
+  try {
+    await VP.api('/api/admin/nodes/' + id, { method: 'DELETE' });
+    VP.toast('Node removed', 'success');
+    setTimeout(() => location.reload(), 700);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+async function connectNodeWithKey() {
+  const key = document.getElementById('jk_key').value.trim();
+  if (!key) return VP.toast('Paste the connect key from the node installer', 'error');
+  if (!/@.+:\d+/.test(key)) return VP.toast('Key must look like CODE@HOST:PORT', 'error');
+  try {
+    const r = await VP.api('/api/admin/nodes/connect-key', { method: 'POST', body: { key, location: document.getElementById('jk_location').value } });
+    VP.toast('Node connected', 'success');
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+async function refreshCluster() {
+  try { await VP.api('/api/admin/nodes', { method: 'GET' }); setTimeout(() => location.reload(), 400); }
+  catch(e){ VP.toast(e.message,'error'); }
+}
+async function updateNode(id) {
+  if (!confirm('Pull the latest agent code to this node and restart its service? Running VMs are NOT affected by the agent restart.')) return;
+  try {
+    const r = await VP.api('/api/admin/nodes/' + id + '/update', { method: 'POST', body: {} });
+    VP.toast((r && r.message) || 'Update started on node', 'success');
+    setTimeout(() => location.reload(), 1500);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+async function updateAllNodes() {
+  if (!confirm('Pull the latest agent code and restart the service on ALL connected nodes (except the local primary)? Running VMs are NOT affected.')) return;
+  try {
+    const r = await VP.api('/api/admin/nodes/update', { method: 'POST', body: {} });
+    const results = (r && r.results) || [];
+    const okCount = results.filter((x) => x.status === 'ok').length;
+    const errCount = results.filter((x) => x.status === 'error').length;
+    VP.toast(`Update pushed: ${okCount} ok, ${errCount} error`, okCount > 0 ? 'success' : 'error');
+    setTimeout(() => location.reload(), 1500);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+</script>

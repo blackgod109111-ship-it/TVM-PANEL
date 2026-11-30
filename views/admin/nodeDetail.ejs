@@ -1,0 +1,211 @@
+<%- include('../partials/head', { title: detail.node.name + ' - Node Overview' }) %>
+<%- include('../partials/ambient') %>
+<%- include('../partials/topbar') %>
+<%- include('../partials/sidebar') %>
+
+<div class="main">
+  <div class="flex-between mb-4" style="flex-wrap:wrap;gap:12px">
+    <div>
+      <a href="/admin/nodes" class="muted text-sm" style="display:inline-flex;align-items:center;gap:4px;margin-bottom:6px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        Back to Cluster Overview
+      </a>
+      <h2 style="font-size:24px;font-weight:800;letter-spacing:-0.4px;margin:0"><%= detail.node.name %> <span style="font-size:14px;color:var(--text-dim)">#<%= detail.node.id %></span></h2>
+      <div class="muted" style="margin-top:4px">
+        <%= detail.node.host %>:<%= detail.node.port %><%= detail.node.location ? ' · ' + detail.node.location : '' %> · <%= detail.stats.hostname %> · <%= detail.stats.cpu.model %>
+      </div>
+    </div>
+    <div class="flex right" style="gap:8px;align-items:center">
+      <span class="pill pill-green font-bold"><span class="pulse-dot"></span> Online</span>
+      <button class="btn btn-sm" onclick="location.reload()">Refresh</button>
+      <% if (detail.node.id !== 1) { %>
+        <a class="btn btn-sm btn-danger" href="/admin/nodes" onclick="if(!confirm('Remove this node?'))return false" style="text-decoration:none">Remove Node</a>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="flex" style="gap:8px;margin-bottom:18px;flex-wrap:wrap">
+    <span class="pill pill-blue font-bold"><%= detail.stats.vms.running %> / <%= detail.stats.vms.total %> VMs Running</span>
+    <span class="pill pill-blue font-bold"><%= detail.stats.vms.allocated_cpus %> vCPU Allocated</span>
+    <span class="pill pill-blue font-bold"><%= detail.stats.vms.allocated_memory_mb %> MB RAM Allocated</span>
+    <span class="pill pill-blue font-bold">Uptime <%= Math.floor((detail.stats.uptime_seconds || 0) / 3600) %>h <%= Math.floor(((detail.stats.uptime_seconds || 0) % 3600) / 60) %>m</span>
+    <span class="pill <%= detail.stats.hypervisor && detail.stats.hypervisor.kvm_support ? 'pill-green' : 'pill-yellow' %> font-bold">KVM <%= detail.stats.hypervisor && detail.stats.hypervisor.kvm_support ? 'Enabled' : 'Software (TCG)' %></span>
+  </div>
+
+  <!-- Resource Overview Cards (mirrors admin dashboard overview) -->
+  <div class="grid grid-4 mb-4">
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(99,102,241,0.15);color:#818cf8">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M3 9h3M18 9h3M9 3v3M15 3v3M9 18v3M15 18v3M3 15h3M18 15h3"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= detail.stats.cpu.percent %><span style="font-size:14px;color:var(--text-dim)">%</span></div>
+        <div class="stat-label">CPU Usage · <%= detail.stats.cpu.cores_count %> Cores</div>
+        <div class="meter" style="margin-top:6px"><div class="meter-fill" style="width:<%= detail.stats.cpu.percent %>%"></div></div>
+      </div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(16,185,129,0.15);color:#34d399">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="12" rx="2"/><path d="M2 20h20"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= detail.stats.memory.percent %><span style="font-size:14px;color:var(--text-dim)">%</span></div>
+        <div class="stat-label">RAM · <%= (detail.stats.memory.used_mb/1024).toFixed(1) %> / <%= (detail.stats.memory.total_mb/1024).toFixed(1) %> GB<% if (detail.stats.swap && detail.stats.swap.total_mb > 0) { %><span title="Swap is disk-backed and slower than RAM. RAM + swap = <%= (detail.stats.memory_committed_mb/1024).toFixed(0) %> GB the node can commit to."> + <%= (detail.stats.swap.total_mb/1024).toFixed(0) %> GB swap</span><% } %></div>
+        <div class="meter" style="margin-top:6px"><div class="meter-fill green" style="width:<%= detail.stats.memory.percent %>%"></div></div>
+      </div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(245,158,11,0.15);color:#fbbf24">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/></svg>
+      </div>
+      <div>
+        <div class="stat-value"><%= detail.stats.disk.percent %><span style="font-size:14px;color:var(--text-dim)">%</span></div>
+        <div class="stat-label">Storage · <%= detail.stats.disk.used_gb %> / <%= detail.stats.disk.total_gb %> GB</div>
+        <div class="meter" style="margin-top:6px"><div class="meter-fill yellow" style="width:<%= detail.stats.disk.percent %>%"></div></div>
+      </div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-icon" style="background:rgba(56,189,248,0.15);color:#38bdf8">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/><path d="M4 7l3-3M7 7L4 10M20 7l-3-3M17 7l3 3" opacity="0"/><circle cx="5" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><circle cx="19" cy="17" r="1"/></svg>
+      </div>
+      <div>
+        <% const net = detail.stats.network && (detail.stats.network.rx_kbps !== undefined) ? detail.stats.network : null; %>
+        <div class="stat-value"><%= net ? (net.rx_kbps / 1024).toFixed(2) : '--' %><span style="font-size:13px;color:var(--text-dim)"> MB/s</span></div>
+        <div class="stat-label">Network RX · TX <%= net ? (net.tx_kbps / 1024).toFixed(2) : '--' %> MB/s</div>
+        <div class="muted text-sm" style="font-size:11px;margin-top:4px">Total RX <%= net ? (net.rx_bytes / 1024 / 1024 / 1024).toFixed(2) : '--' %> GB · TX <%= net ? (net.tx_bytes / 1024 / 1024 / 1024).toFixed(2) : '--' %> GB</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RAM Overcommit + pinned VM RAM limit -->
+  <% const nodeRatio = parseFloat(detail.node.ram_overcommit_ratio) || 1; %>
+  <% const physGb = (detail.stats.memory.total_mb / 1024); %>
+  <% const allocGb = (detail.stats.vms.allocated_memory_mb / 1024); %>
+  <% const maxAllocGb = physGb * nodeRatio; %>
+  <% const pinCapMb = (pinned && pinned.cap_mb) || 0; %>
+  <% const pinReserveMb = (pinned && pinned.reserve_mb) || 0; %>
+  <% const pinRunningMb = (pinned && pinned.running_mb) || 0; %>
+  <% const pinExplicitMb = (pinned && pinned.explicit_mb) || 0; %>
+  <div class="card mb-4" style="padding:16px 18px">
+    <div class="card-title" style="margin:0 0 4px">RAM Limits</div>
+    <div class="muted text-sm">VMs may be allocated up to <b><%= maxAllocGb.toFixed(0) %> GB</b> (physical <%= physGb.toFixed(0) %> GB &times; <%= nodeRatio.toFixed(1) %>×) · currently allocated <b><%= allocGb.toFixed(1) %> GB</b> (<%= physGb > 0 ? Math.round((allocGb / physGb) * 100) : 0 %>% of physical).</div>
+    <% if (nodeRatio > 1) { %>
+      <div class="pill pill-yellow font-bold" style="margin-top:8px">Overcommit active</div>
+      <div class="muted text-sm" style="margin-top:6px;max-width:680px">With <%= nodeRatio.toFixed(1) %>× overcommit, the host can run out of real RAM if many VMs use memory at once. Swap is <b>not</b> counted toward this cap.</div>
+    <% } else { %>
+      <div class="muted text-sm" style="margin-top:6px">Strict mode (1.0×): a VM cannot be created or started unless real free RAM fits it.</div>
+    <% } %>
+    <div class="flex-between" style="flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px;border-top:1px solid rgba(255,255,255,.08);padding-top:14px">
+      <div>
+        <div style="font-weight:700;font-size:13.5px">Pinned VM RAM limit <span class="pill pill-blue font-bold">panel safety</span></div>
+        <div class="muted text-sm" style="max-width:680px;margin-top:4px">
+          Guests may hold at most <b><%= (pinCapMb/1024).toFixed(1) %> GB</b> of RAM between them at once<% if (pinRunningMb > 0) { %> (currently <b><%= (pinRunningMb/1024).toFixed(1) %> GB</b> in use by running VMs)<% } %>.
+          The remaining <b><%= (pinReserveMb/1024).toFixed(1) %> GB</b> is reserved for the panel + OS so the panel can never be OOM-killed by a VM.
+          <% if (pinExplicitMb > 0) { %>Pinned explicitly to <b><%= (pinExplicitMb/1024).toFixed(1) %> GB</b>.<% } else { %>Auto (physical &minus; reserve). Set a value to pin it exactly.<% } %>
+        </div>
+      </div>
+      <div class="flex" style="gap:8px;align-items:center">
+        <label class="muted text-sm" for="ram_pin" style="white-space:nowrap">Pinned limit (MB, 0 = auto)</label>
+        <input id="ram_pin" class="input mono" type="number" min="0" step="512" value="<%= pinExplicitMb %>" style="width:130px" />
+        <button class="btn btn-primary btn-sm" onclick="saveRamPin(<%= detail.node.id %>)">Save</button>
+      </div>
+    </div>
+    <div class="flex-between" style="flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px;border-top:1px solid rgba(255,255,255,.08);padding-top:14px">
+      <div style="max-width:680px">
+        <div style="font-weight:700;font-size:13.5px">Overcommit ratio</div>
+        <div class="muted text-sm" style="margin-top:4px">Controls how much VMs may be <i>allocated</i> past physical RAM (1.0–50.0). The pinned limit above is the hard ceiling on real usage and always wins.</div>
+      </div>
+      <div class="flex" style="gap:8px;align-items:center">
+        <label class="muted text-sm" for="ram_ratio" style="white-space:nowrap">Ratio (1.0–50.0)</label>
+        <input id="ram_ratio" class="input mono" type="number" min="1" max="50" step="0.5" value="<%= nodeRatio %>" style="width:110px" />
+        <button class="btn btn-primary btn-sm" onclick="saveRamRatio(<%= detail.node.id %>)">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Node VM List -->
+  <div class="card">
+    <div class="flex-between mb-3">
+      <div class="card-title" style="margin:0">Virtual Machines On This Node (<%= detail.vms.length %>)</div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Instance</th><th>OS</th><th>Specs</th><th>SSH</th><th>Status</th></tr></thead>
+        <tbody>
+        <% for (const v of detail.vms) { %>
+          <tr>
+            <td>
+              <span style="font-weight:700;color:#fff"><%= v.name %></span>
+              <div class="muted text-sm mono" style="font-size:11.5px"><%= v.hostname || v.name %> · <%= v.id %></div>
+            </td>
+            <td><span class="pill pill-blue font-bold"><%= v.os_type || v.os_name || '-' %></span></td>
+            <td class="muted mono text-sm"><%= v.cpus %> vCPU · <%= v.memory %> MB · <%= v.disk_size %></td>
+            <td class="mono font-bold" style="color:var(--accent-2)">Port <%= v.ssh_port %></td>
+            <td><span class="pill <%= v.status === 'running' ? 'pill-green' : 'pill-gray' %>"><%= v.status %></span></td>
+          </tr>
+        <% } %>
+        <% if (detail.vms.length === 0) { %>
+          <tr><td colspan="5" class="muted">No virtual machines on this node.</td></tr>
+        <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Top Resource Consumers -->
+  <div class="card mt-4">
+    <div class="card-title">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M16 18l6-6-4-4-6 6-4 4-6 6 4 4 6-6 4-4 6 6-4 4z"/><path d="M17 8l1-1M20 5l1-1"/></svg>
+      Top RAM Consumers
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>VM</th><th>CPU</th><th>RAM (live)</th><th>RAM (alloc)</th></tr></thead>
+        <tbody>
+        <% for (const u of (detail.stats.vms.active_top_vms || [])) { %>
+          <tr>
+            <td style="font-weight:700"><%= u.name %></td>
+            <td><span class="pill mono <%= u.cpu_percent > 80 ? 'pill-red' : 'pill-blue' %>"><%= u.cpu_percent %>%</span></td>
+            <td class="mono"><%= u.memory_mb %> MB</td>
+            <td class="mono"><%= u.memory_alloc || '-' %> MB</td>
+          </tr>
+        <% } %>
+        <% if (!detail.stats.vms.active_top_vms || detail.stats.vms.active_top_vms.length === 0) { %>
+          <tr><td colspan="4" class="muted">No running workloads.</td></tr>
+        <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<%- include('../partials/music') %>
+<%- include('../partials/foot') %>
+<script>
+async function saveRamRatio(nodeId) {
+  const el = document.getElementById('ram_ratio');
+  let v = parseFloat(el.value);
+  if (!isFinite(v)) v = 1;
+  if (v < 1) v = 1;
+  if (v > 50) v = 50;
+  el.value = v;
+  try {
+    await VP.api('/api/admin/nodes/' + nodeId, { method: 'PATCH', body: { ram_overcommit_ratio: v } });
+    VP.toast('RAM overcommit set to ' + v.toFixed(1) + '\u00d7', 'success');
+    setTimeout(function () { location.reload(); }, 600);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+async function saveRamPin(nodeId) {
+  const el = document.getElementById('ram_pin');
+  let v = parseInt(el.value, 10);
+  if (!isFinite(v) || v < 0) v = 0;
+  el.value = v;
+  try {
+    await VP.api('/api/admin/nodes/' + nodeId, { method: 'PATCH', body: { max_vm_memory_mb: v } });
+    VP.toast(v > 0 ? ('Pinned VM RAM limit set to ' + (v / 1024).toFixed(1) + ' GB') : 'Pinned VM RAM limit set to auto', 'success');
+    setTimeout(function () { location.reload(); }, 600);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+</script>

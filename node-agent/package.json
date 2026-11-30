@@ -1,0 +1,13 @@
+{
+  "name": "venlix-node-agent",
+  "version": "1.0.0",
+  "description": "Turtle VM Manager - remote hypervisor node agent. Manages QEMU/KVM VMs on a single machine and exposes an authenticated REST API to the TVM-panel panel.",
+  "main": "agent.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,474 @@
+<%- include('../partials/head', { title: 'Discord Bot' }) %>
+<%- include('../partials/ambient') %>
+<%- include('../partials/topbar') %>
+<%- include('../partials/sidebar') %>
+<div class="main">
+  <div class="flex-between mb-3">
+    <h2 style="font-size:22px">Discord Bot</h2>
+    <div class="flex" style="gap:8px">
+      <button class="btn btn-sm" onclick="loadStatus()">Refresh</button>
+      <button class="btn btn-sm btn-success" id="btnBotStart" onclick="botControl('start')">Start</button>
+      <button class="btn btn-sm btn-warning" id="btnBotRestart" onclick="botControl('restart')">Restart</button>
+      <button class="btn btn-sm btn-danger" id="btnBotStop" onclick="botControl('stop')">Stop</button>
+      <button class="btn btn-sm btn-primary" onclick="runGuard()">Run PlanGuard Now</button>
+    </div>
+  </div>
+
+  <div class="card mb-3" id="botControlCard">
+    <div class="card-title">Bot Runtime</div>
+    <p class="muted text-sm mb-2">Start brings the bot online and resumes the PlanGuard sweep. Stop takes it offline and pauses the sweep. Restart reconnects without restarting the panel.</p>
+    <div class="flex" style="gap:10px;align-items:center;flex-wrap:wrap">
+      <span class="pill" id="botRuntimePill">unknown</span>
+      <span class="muted text-sm" id="botRuntimeText">Loading runtime state…</span>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-title">Configuration</div>
+    <p class="muted text-sm mb-2">Token, OAuth client (for user Discord linking), target guild and the PlanGuard DM templates. Save to apply — the gateway reconnects automatically.</p>
+    <div class="grid grid-2" style="gap:12px">
+      <div class="form-group" style="margin:0">
+        <label>Bot Token</label>
+        <input id="bc_token" class="input" type="password" value="<%= String(settings['bot.token'] || '') %>" placeholder="MTEyMzQ1..." autocomplete="off" />
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Guild ID (server the plans run on)</label>
+        <input id="bc_guild" class="input" value="<%= String(settings['bot.guild_id'] || '') %>" placeholder="123456789012345678" />
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>OAuth Application ID (Client ID)</label>
+        <input id="bc_cid" class="input" value="<%= String(settings['bot.client_id'] || '') %>" placeholder="needed for user Discord linking" />
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>OAuth Client Secret</label>
+        <input id="bc_csec" class="input" type="password" value="<%= String(settings['bot.client_secret'] || '') %>" autocomplete="off" />
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Sign-in Application ID <span class="muted">(optional)</span></label>
+        <input id="bc_ocid" class="input" value="<%= String(settings['oauth.discord_client_id'] || '') %>" placeholder="leave blank to reuse the bot app above" />
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Sign-in Client Secret <span class="muted">(optional)</span></label>
+        <input id="bc_ocsec" class="input" type="password" value="<%= String(settings['oauth.discord_client_secret'] || '') %>" placeholder="leave blank to reuse the bot secret" autocomplete="off" />
+      </div>
+      <div class="form-group" style="margin:0;grid-column:1/-1">
+        <label class="text-sm muted" style="margin:0">Use a separate sign-in application if you don't want login to share the bot's app. Its only redirect URI: <code>https://YOUR-PANEL/auth/discord/callback</code></label>
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>PlanGuard check interval (minutes)</label>
+        <input id="bc_interval" class="input" type="number" min="1" value="<%= String(settings['bot.check_interval_min'] || '15') %>" />
+      </div>
+      <div class="flex" style="align-items:flex-end;gap:14px">
+        <label class="switch" style="margin-bottom:8px"><input id="bc_enabled" type="checkbox"<%= String(settings['bot.enabled'] || '0') === '1' ? ' checked' : '' %>/><span class="switch-slider"></span></label>
+        <span class="text-sm muted">Bot enabled (sweep runs)</span>
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Warn DM template <span class="muted">({name} {plan} {need} {have} {grace})</span></label>
+        <textarea id="bc_dm_warn" class="input" rows="2" style="resize:vertical"><%= String(settings['bot.dm_warn'] || '') %></textarea>
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Suspend DM template</label>
+        <textarea id="bc_dm_suspend" class="input" rows="2" style="resize:vertical"><%= String(settings['bot.dm_suspend'] || '') %></textarea>
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Restore DM template</label>
+        <textarea id="bc_dm_restore" class="input" rows="2" style="resize:vertical"><%= String(settings['bot.dm_restore'] || '') %></textarea>
+      </div>
+    </div>
+    <div class="flex" style="gap:10px;margin-top:14px;align-items:center">
+      <button class="btn btn-primary" onclick="saveBotConfig()">Save Bot Configuration</button>
+      <button class="btn" onclick="loadStatus()">Test Connection</button>
+      <button class="btn btn-sm" onclick="detectApp()">Detect App ID from Token</button>
+      <span id="detectInfo" class="muted text-sm"></span>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-title">Status Manager</div>
+    <p class="muted text-sm mb-2">Presence keeps the bot looking alive — the bot stays <b>online</b> in every server and can rotate through several status lines. Changes push to Discord instantly.</p>
+    <div class="grid grid-2" style="gap:12px">
+      <div class="form-group" style="margin:0">
+        <label>Presence state</label>
+        <select id="sm_state" class="input">
+          <option value="online"<%= String(settings['bot.presence_state'] || 'online') === 'online' ? ' selected' : '' %>>Online</option>
+          <option value="idle"<%= String(settings['bot.presence_state'] || '') === 'idle' ? ' selected' : '' %>>Idle</option>
+          <option value="dnd"<%= String(settings['bot.presence_state'] || '') === 'dnd' ? ' selected' : '' %>>Do Not Disturb</option>
+        </select>
+      </div>
+      <div class="form-group" style="margin:0">
+        <label>Activity type</label>
+        <select id="sm_type" class="input">
+          <option value="playing"<%= String(settings['bot.presence_type'] || 'watching') === 'playing' ? ' selected' : '' %>>Playing</option>
+          <option value="watching"<%= String(settings['bot.presence_type'] || 'watching') === 'watching' ? ' selected' : '' %>>Watching</option>
+          <option value="listening"<%= String(settings['bot.presence_type'] || '') === 'listening' ? ' selected' : '' %>>Listening to</option>
+          <option value="competing"<%= String(settings['bot.presence_type'] || '') === 'competing' ? ' selected' : '' %>>Competing in</option>
+          <option value="streaming"<%= String(settings['bot.presence_type'] || '') === 'streaming' ? ' selected' : '' %>>Streaming</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group" style="margin:12px 0 0 0">
+      <label>Status lines <span class="muted">(one per line — rotates when enabled)</span></label>
+      <textarea id="sm_lines" rows="3" style="resize:vertical" class="input"><%= String(settings['bot.presence'] || '') %></textarea>
+    </div>
+    <div class="flex" style="gap:16px;margin-top:12px;align-items:center">
+      <label class="switch" style="margin-right:6px"><input id="sm_rotate" type="checkbox"<%= String(settings['bot.presence_rotate'] || '1') === '1' ? ' checked' : '' %>/><span class="switch-slider"></span></label>
+      <span class="text-sm muted">Rotate status lines</span>
+      <div class="form-group" style="margin:0;width:120px">
+        <label>Every (seconds)</label>
+        <input id="sm_interval" class="input" type="number" min="10" max="600" value="<%= String(settings['bot.presence_interval'] || '30') %>" />
+      </div>
+      <span id="sm_live" class="muted text-sm"></span>
+    </div>
+    <div class="flex" style="gap:8px;margin-top:14px">
+      <button class="btn btn-primary" onclick="saveStatusManager()">Save Status Manager</button>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-title">Bot Profile</div>
+    <p class="muted text-sm mb-2">Edit the bot's username and avatar directly through Discord — changes apply instantly (the gateway reconnects automatically). Usernames are limited to 2 changes per hour by Discord.</p>
+    <div class="grid grid-2" style="gap:12px;align-items:center">
+      <div class="flex" style="gap:14px;align-items:center">
+        <img id="bp_avatar_img" alt="bot avatar" style="width:56px;height:56px;border-radius:12px;background:#111;object-fit:cover" />
+        <div class="form-group" style="margin:0">
+          <label>Bot Username</label>
+          <input id="bp_username" class="input" placeholder="current username shown after load" />
+        </div>
+      </div>
+      <div class="flex" style="gap:10px;align-items:flex-end">
+        <div class="form-group" style="margin:0;flex:1">
+          <label>New Avatar <span class="muted">(PNG / JPG / GIF)</span></label>
+          <input id="bp_file" type="file" accept="image/*" class="input" />
+          <span id="bp_file_name" class="muted text-sm" style="display:block;margin-top:4px"></span>
+        </div>
+        <button class="btn btn-primary" onclick="saveProfile()">Save Bot Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="gap:16px">
+    <div class="card">
+      <div class="card-title">Connection</div>
+      <div id="botStatus" class="muted text-sm">Checking…</div>
+    </div>
+    <div class="card">
+      <div class="card-title">Test Discord</div>
+      <p class="muted text-sm mb-2">Send a DM from the bot to the logged-in user (or a custom Discord ID), verify the token works, or fetch feature data.</p>
+      <div class="grid grid-3" style="gap:10px">
+        <div class="form-group" style="margin:0"><label>DM target user ID (optional)</label><input id="bt_user" class="input" placeholder="blank = you" /></div>
+        <div class="form-group" style="margin:0"><label>DM message</label><input id="bt_msg" class="input" value="TVM-panel panel bot test ✔" /></div>
+        <div class="form-group" style="margin:0"><label>Member to look up</label><input id="bt_member" class="input" placeholder="Discord user ID" /></div>
+      </div>
+      <div class="flex" style="gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="testBot()">Send Test DM</button>
+        <button class="btn" onclick="loadGuilds()">Fetch Guilds</button>
+        <button class="btn" onclick="loadInvites()">Fetch Invites</button>
+        <button class="btn" onclick="lookupMember()">Look up Member</button>
+        <span class="muted text-sm" style="margin-left:auto">guild <span id="selGuild" class="mono">not selected</span></span>
+      </div>
+      <div class="table-wrap" style="margin-top:14px">
+        <table>
+          <thead><tr><th>Guild</th><th>ID</th><th>Members</th><th></th><th></th></tr></thead>
+          <tbody id="guildRows"><tr><td colspan="5" class="muted">—</td></tr></tbody>
+        </table>
+      </div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>Invite Code</th><th>Channel</th><th>Uses</th><th>Max</th></tr></thead>
+          <tbody id="inviteRows"><tr><td colspan="4" class="muted">—</td></tr></tbody>
+        </table>
+      </div>
+      <div id="memberBox" class="muted text-sm" style="margin-top:10px"></div>
+    </div>
+  </div>
+</div>
+<%- include('../partials/music') %>
+<%- include('../partials/foot') %>
+<script>
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let GUILD_ID = '';
+let PROFILE = null;
+let PROFILE_AVATAR = null;
+
+const CDN_AVATAR = (me) => me && me.avatar
+  ? 'https://cdn.discordapp.com/avatars/' + encodeURIComponent(me.id) + '/' + me.avatar + (me.avatar.startsWith('a_') ? '.gif' : '.png') + '?size=64'
+  : 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+const API_URL = '/admin/bot';
+
+async function saveBotConfig() {
+  const get = (id) => document.getElementById(id).value;
+  const body = {
+    'bot.token': get('bc_token').trim(),
+    'bot.guild_id': get('bc_guild').trim(),
+    'bot.client_id': get('bc_cid').trim(),
+    'bot.client_secret': get('bc_csec').trim(),
+    'oauth.discord_client_id': get('bc_ocid').trim(),
+    'oauth.discord_client_secret': get('bc_ocsec').trim(),
+    'bot.enabled': document.getElementById('bc_enabled').checked ? '1' : '0',
+    'bot.check_interval_min': get('bc_interval').trim(),
+    'bot.dm_warn': get('bc_dm_warn'),
+    'bot.dm_suspend': get('bc_dm_suspend'),
+    'bot.dm_restore': get('bc_dm_restore'),
+  };
+  try {
+    await VP.api(API_URL + '/config', { method: 'POST', body });
+    VP.toast('Bot configuration saved', 'success');
+    loadStatus();
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+async function detectApp() {
+  const info = document.getElementById('detectInfo');
+  info.textContent = 'Checking…';
+  try {
+    const res = await VP.api('/admin/bot/detect', { method: 'POST', body: { apply: true } });
+    if (!res.ok) throw new Error(res.error || 'Detection failed');
+    document.getElementById('bc_cid').value = res.token_app_id;
+    info.innerHTML = '<span class="pill pill-green">detected</span> ' + esc(res.app && res.app.name ? (res.app.name + ' (' + res.token_app_id + ')') : res.token_app_id)
+      + ' <span class="muted">saved — linking will work now</span>';
+    VP.toast(res.app && res.app.name ? ('Found: ' + res.app.name) : 'Application ID saved', 'success');
+  } catch (e) {
+    info.innerHTML = '<span class="pill pill-red">failed</span> ' + esc(e.message);
+    VP.toast('Detection failed: ' + e.message, 'error');
+  }
+}
+
+async function saveStatusManager() {
+  const body = {
+    'bot.presence': document.getElementById('sm_lines').value,
+    'bot.presence_state': document.getElementById('sm_state').value,
+    'bot.presence_type': document.getElementById('sm_type').value,
+    'bot.presence_rotate': document.getElementById('sm_rotate').checked ? '1' : '0',
+    'bot.presence_interval': document.getElementById('sm_interval').value,
+  };
+  try {
+    await VP.api(API_URL + '/config', { method: 'POST', body });
+    VP.toast('Status manager saved — presence pushed to Discord', 'success');
+    loadStatus();
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+function renderBotRuntime(res, gw) {
+  const pill = document.getElementById('botRuntimePill');
+  const text = document.getElementById('botRuntimeText');
+  if (!pill || !text) return;
+  let cls = 'pill-gray', label = 'stopped', detail = '';
+  if (!res.configured) {
+    label = 'not configured'; detail = 'Add a bot token below, then press Start.';
+  } else if (gw.running) {
+    cls = 'pill-green'; label = 'online';
+    detail = 'Presence: "' + (gw.current || '') + '" · PlanGuard sweep ' + (res.enabled ? 'active' : 'paused') + '.';
+  } else if (gw.intended) {
+    cls = 'pill-yellow'; label = 'connecting'; detail = 'Waiting for the Discord gateway…';
+  } else {
+    label = 'stopped'; detail = 'The bot is offline. PlanGuard sweeps are paused.';
+  }
+  pill.className = 'pill ' + cls;
+  pill.textContent = label;
+  text.textContent = detail;
+}
+
+async function botControl(action) {
+  const map = { start: 'Start the Discord bot now?', stop: 'Stop the Discord bot? PlanGuard sweeps will pause until you start it again.', restart: 'Restart the Discord bot? This reconnects it to Discord without restarting the panel.' };
+  const ok = await VP.confirmDialog(map[action] || 'Continue?', { title: 'Bot ' + action, okText: action.charAt(0).toUpperCase() + action.slice(1), danger: action === 'stop' });
+  if (!ok) return;
+  const btns = ['btnBotStart', 'btnBotRestart', 'btnBotStop'].map((id) => document.getElementById(id)).filter(Boolean);
+  btns.forEach((b) => { b.disabled = true; });
+  try {
+    const res = await VP.api(API_URL + '/lifecycle', { method: 'POST', body: { action } });
+    VP.toast('Bot ' + action + ' requested', 'success');
+    setTimeout(loadStatus, 900);
+  } catch (e) {
+    VP.toast(e.message, 'error');
+  } finally {
+    btns.forEach((b) => { b.disabled = false; });
+  }
+}
+
+async function loadStatus() {
+  const box = document.getElementById('botStatus');
+  try {
+    const res = await VP.api('/admin/bot/status');
+    if (res.ok && res.me) {
+      PROFILE = res.me;
+      PROFILE_AVATAR = CDN_AVATAR(res.me);
+      document.getElementById('bp_avatar_img').src = PROFILE_AVATAR;
+      const uInput = document.getElementById('bp_username');
+      if (!uInput.dataset.dirty) uInput.value = res.me.username || '';
+      const fileInput = document.getElementById('bp_file');
+      fileInput.value = ''; fileInput.dataset.ready = '';
+      document.getElementById('bp_file_name').textContent = '';
+    } else {
+      document.getElementById('bp_avatar_img').src = 'https://cdn.discordapp.com/embed/avatars/0.png';
+    }
+    const gw = res.gateway || {};
+    document.getElementById('sm_lines').value = res.presence || '';
+    document.getElementById('sm_state').value = gw.state || 'online';
+    document.getElementById('sm_type').value = gw.type || 'watching';
+    document.getElementById('sm_rotate').checked = !!gw.rotate;
+    document.getElementById('sm_interval').value = gw.interval || 30;
+     document.getElementById('sm_live').textContent = gw.running
+       ? 'now showing: "' + (gw.current || '') + '"'
+       : (gw.intended ? 'connecting…' : 'paused');
+     renderBotRuntime(res, gw);
+
+
+    const brand = res.me
+      ? '<img src="' + esc(PROFILE_AVATAR) + '" alt="" style="width:34px;height:34px;border-radius:8px;vertical-align:middle;margin-right:8px"/>'
+      : '';
+    box.innerHTML = res.configured
+      ? (res.ok
+        ? '<span class="pill pill-green">connected</span> ' + brand + '<span class="mono" style="font-weight:600">' + esc(res.me.username) + '</span><span class="muted">#' + esc(res.me.discriminator || res.me.id) + '</span>'
+        : '<span class="pill pill-red">token error</span> ' + esc(res.me_error || ''))
+      + '<br/><span class="muted text-sm">guild: ' + esc(res.guild_id || 'not set') + ' · guard every ' + esc(res.check_interval_min) + ' min · ' + (res.enabled ? 'enabled' : 'paused') + '</span>'
+      + '<br/><span class="muted text-sm">gateway: '
+      + (gw.running ? '<span class="pill pill-green">online</span> ' + esc(gw.current || '') : (gw.available ? (gw.intended ? '<span class="pill pill-yellow">connecting…</span> waiting on Discord gateway' : '<span class="pill pill-gray">paused</span> bot disabled') : '<span class="pill pill-gray">REST mode</span> offline presence'))
+      + '</span>'
+      + (res.app_info ? '<br/><span class="muted text-sm">application: <span class="mono">' + esc(res.app_info.name) + '</span> (' + esc(res.app_info.id) + ')' + (res.app_info.bot_public ? '' : ' · not public') + '</span>' : '')
+      + (res.app_error ? '<br/><span class="pill pill-red">app check failed</span> ' + esc(res.app_error) : '')
+      : '<span class="pill pill-red">not configured</span> Add your token in the Configuration card above.';
+  } catch (e) { box.textContent = 'Failed: ' + e.message; }
+}
+
+async function saveProfile() {
+  const patch = {};
+  const uInput = document.getElementById('bp_username');
+  const newName = uInput.value.trim();
+  if (newName && (!PROFILE || newName !== (PROFILE.username || ''))) patch.username = newName;
+  const fileInput = document.getElementById('bp_file');
+  if (fileInput.dataset.ready) patch.avatar = fileInput.dataset.ready;
+  if (!patch.username && !patch.avatar) { VP.toast('Change the username or pick a new avatar first', 'warning'); return; }
+  try {
+    const res = await VP.api(API_URL + '/profile', { method: 'POST', body: patch });
+    if (!res.ok) throw new Error(res.error || 'Profile update failed');
+    PROFILE = res.me;
+    PROFILE_AVATAR = CDN_AVATAR(res.me);
+    document.getElementById('bp_avatar_img').src = PROFILE_AVATAR;
+    uInput.dataset.dirty = '';
+    uInput.value = res.me.username || '';
+    fileInput.value = ''; fileInput.dataset.ready = '';
+    document.getElementById('bp_file_name').textContent = '';
+    VP.toast('Bot profile updated — the bot may be briefly offline while Discord applies it', 'success');
+    loadStatus();
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+document.addEventListener('change', (ev) => {
+  const f = ev.target;
+  if (f.id !== 'bp_file' || !f.files || !f.files.length) return;
+  const file = f.files[0];
+  document.getElementById('bp_file_name').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = () => {
+    f.dataset.ready = String(reader.result);
+    VP.toast('Avatar ready — press Save Bot Profile', 'success');
+  };
+  reader.readAsDataURL(file);
+});
+
+function copyText(t, btn) {
+  navigator.clipboard.writeText(t).then(() => { if (btn) { const o = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => (btn.textContent = o), 1200); } });
+}
+
+async function testBot() {
+  const userId = document.getElementById('bt_user').value.trim();
+  const message = document.getElementById('bt_msg').value.trim();
+  try {
+    const res = await VP.api(API_URL + '/test', { method: 'POST', body: { user_id: userId, message } });
+    if (!res.ok) throw new Error(res.error || 'Bot test failed');
+    VP.toast('Bot is alive' + (res.dm ? (res.dm.ok ? ' — DM sent' : ' — DM failed: ' + res.dm.error) : ' — no DM target'), 'success');
+    loadStatus();
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+async function loadGuilds() {
+  try {
+    const res = await VP.api(API_URL + '/guilds');
+    if (!res.ok) throw new Error(res.error || 'Failed to load guilds');
+    const rows = document.getElementById('guildRows');
+    if (!res.guilds || !res.guilds.length) { rows.innerHTML = '<tr><td colspan="5" class="muted">Bot is not in any server.</td></tr>'; return; }
+    rows.innerHTML = res.guilds.map((g) =>
+      '<tr data-gid="' + esc(g.id) + '"><td style="font-weight:600">' + esc(g.name) + '</td>'
+      + '<td class="mono text-sm">' + esc(g.id) + '</td>'
+      + '<td class="text-sm">' + (g.member_count == null ? 'unknown' : g.member_count.toLocaleString()) + '</td>'
+      + '<td><button class="btn btn-sm" onclick="copyText(\'' + esc(g.id) + '\', this)">Copy</button></td>'
+      + '<td><button class="btn btn-sm" onclick="useGuild(\'' + esc(g.id) + '\')">Select</button></td>'
+      + '</tr>').join('');
+    // Auto-select so "Fetch Invites" works straight after listing guilds:
+    // prefer the guild already configured for the bot, else the first one.
+    const configured = String(document.getElementById('bc_guild').value || '').trim();
+    const match = res.guilds.find((g) => g.id === configured) || res.guilds[0];
+    useGuild(match.id, true);
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+function useGuild(gid, quiet) {
+  GUILD_ID = gid;
+  const chip = document.getElementById('selGuild');
+  if (chip) chip.textContent = gid || 'not selected';
+  document.querySelectorAll('#guildRows tr[data-gid]').forEach((tr) => {
+    tr.style.background = tr.dataset.gid === gid ? 'rgba(59,130,246,0.10)' : '';
+  });
+  const input = document.getElementById('bc_guild');
+  if (input && document.activeElement !== input) input.value = gid;
+  if (!quiet) VP.toast('Selected guild: ' + gid);
+  loadInvites(gid);
+}
+
+async function loadInvites(gid) {
+  // Only a guild ID belongs here. Previously this fell back to the DM "user ID"
+  // box, which sent /guilds/<userId>/invites and failed with a confusing error.
+  const target = String(gid || GUILD_ID || '').trim();
+  if (!target) { VP.toast('No guild selected — click Fetch Guilds, or set a Guild ID in the configuration above', 'warning'); return; }
+  try {
+    const res = await VP.api(API_URL + '/guilds/' + encodeURIComponent(target) + '/invites');
+    if (!res.ok) throw new Error(res.error || 'Failed to load invites');
+    const rows = document.getElementById('inviteRows');
+    if (!res.invites || !res.invites.length) { rows.innerHTML = '<tr><td colspan="4" class="muted">No server invites — create one for invite plans to count.</td></tr>'; return; }
+    rows.innerHTML = res.invites.map((i) =>
+      '<tr><td class="mono text-sm" style="font-weight:600">' + esc(i.code) + '</td>'
+      + '<td class="text-sm muted">' + esc(i.channel || '-') + '</td>'
+      + '<td class="text-sm">' + i.uses + '</td>'
+      + '<td class="text-sm">' + (i.max_uses || '∞') + '</td>'
+      + '</tr>').join('');
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+async function lookupMember() {
+  const gid = String(GUILD_ID || '').trim();
+  const uid = String(document.getElementById('bt_member').value || '').trim();
+  if (!gid) { VP.toast('No guild selected — click Fetch Guilds first', 'warning'); return; }
+  if (!uid) { VP.toast('Enter the Discord user ID to look up', 'warning'); return; }
+  try {
+    const res = await VP.api(API_URL + '/guilds/' + encodeURIComponent(gid) + '/member/' + encodeURIComponent(uid));
+    const box = document.getElementById('memberBox');
+    if (!res.ok) box.innerHTML = '<span class="pill pill-red">not found</span> ' + esc(res.error || 'member lookup failed');
+    else box.innerHTML = '<span class="pill ' + (res.member.premium_since ? 'pill-green' : 'pill-gray') + '">' + (res.member.premium_since ? 'boosting' : 'not boosting') + '</span> '
+      + '<span class="mono">' + esc((res.member.user && (res.member.user.username + '#' + (res.member.user.discriminator || res.member.user.id))) || uid) + '</span> '
+      + '<span class="muted text-sm">roles ' + (res.member.roles || []).length + ' · joined ' + (res.member.joined_at ? new Date(res.member.joined_at).toLocaleDateString() : '?') + '</span>';
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+async function runGuard() {
+  const ok = await VP.confirmDialog('Run a PlanGuard sweep right now? It checks every active plan assignment (invite uses, boost status, expiry) and applies warns/suspensions.', { title: 'Run PlanGuard', okText: 'Run Now', danger: false });
+  if (!ok) return;
+  try {
+    const res = await VP.api(API_URL + '/run-guard', { method: 'POST' });
+    VP.toast(res.skipped ? 'PlanGuard skipped: ' + res.skipped : 'Checked ' + res.checked + '/' + res.total + ' plan assignments', res.ok ? 'success' : 'error');
+  } catch (e) { VP.toast(e.message, 'error'); }
+}
+
+// Seed the guild selection from the saved configuration so "Fetch Invites" and
+// "Look up Member" work immediately, without having to re-list the guilds.
+(function initGuildSelection() {
+  const saved = String(document.getElementById('bc_guild').value || '').trim();
+  if (saved) {
+    GUILD_ID = saved;
+    const chip = document.getElementById('selGuild');
+    if (chip) chip.textContent = saved;
+  }
+})();
+
+loadStatus();
+</script>
